@@ -8,11 +8,25 @@ struct Judge_ChronosApp: App {
 
     init() {
         let store = LocalDataStore.shared
+        let arguments = Set(ProcessInfo.processInfo.arguments)
         _ = DonationService.shared
         // In SwiftUI App lifecycle, StateObject init is tricky if trying to inject self.
         // But here we just use the shared instance.
         _dataStore = StateObject(wrappedValue: store)
         _viewModel = StateObject(wrappedValue: ActivityViewModel(dataStore: store))
+
+        if arguments.contains("--ui-testing-complete-onboarding") {
+            store.updatePreferences { $0.hasCompletedOnboarding = true }
+        }
+        if arguments.contains("--ui-testing-enable-recording") {
+            store.updatePreferences { prefs in
+                prefs.hasConsentedToActivityRecording = true
+                prefs.privateModeEnabled = false
+            }
+        }
+        if arguments.contains("--ui-testing-enable-browser-tracking") {
+            store.updatePreferences { $0.browserTrackingEnabled = true }
+        }
 
         Task {
             if store.preferences.reviewReminderEnabled {
@@ -30,12 +44,30 @@ struct Judge_ChronosApp: App {
                 .environmentObject(dataStore)
                 .environmentObject(viewModel)
                 .appThemeRoot()
+                .toastOverlay()
         }
         .commands {
             CommandGroup(replacing: .appInfo) {
                 Button("About Judge Chronos") {
                     openAboutWindow()
                 }
+            }
+            // Go menu — sidebar navigation shortcuts. Each item is bound to
+            // ⌘<digit> so users can jump between screens without the mouse.
+            CommandMenu("Go") {
+                ForEach(SidebarItem.allCases) { item in
+                    if let key = item.shortcutKey, let keyChar = key.first {
+                        Button(item.label) {
+                            NavigationCenter.shared.request(item.rawValue)
+                        }
+                        .keyboardShortcut(KeyEquivalent(keyChar), modifiers: .command)
+                    }
+                }
+                Divider()
+                Button("Quick Open…") {
+                    NavigationCenter.shared.openPalette()
+                }
+                .keyboardShortcut("k", modifiers: .command)
             }
         }
         MenuBarExtra("Judge Chronos", systemImage: "hourglass") {
