@@ -107,19 +107,24 @@ struct InvoiceRowView: View {
 
             Spacer()
 
-            Text(invoice.status.rawValue.capitalized)
-                .font(.caption)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(statusColor(invoice.status).opacity(0.2))
-                .foregroundColor(statusColor(invoice.status))
-                .cornerRadius(6)
+            Label {
+                Text(invoice.status.rawValue.capitalized)
+            } icon: {
+                Image(systemName: statusIcon(invoice.status))
+            }
+            .labelStyle(.titleAndIcon)
+            .font(.caption)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(statusColor(invoice.status).opacity(0.2))
+            .foregroundColor(statusColor(invoice.status))
+            .cornerRadius(6)
+            .accessibilityLabel("Status: \(invoice.status.rawValue.capitalized)")
 
             Text(String(format: "%.2f %@", invoice.totalAmount, invoice.currency))
                 .fontWeight(.medium)
                 .frame(minWidth: 80, alignment: .trailing)
 
-            let formatter = DateFormatter()
             Text({
                 let f = DateFormatter()
                 f.dateStyle = .short
@@ -138,6 +143,17 @@ struct InvoiceRowView: View {
         case .sent: return .blue
         case .paid: return .green
         case .overdue: return .red
+        }
+    }
+
+    /// SF Symbol paired with the status text so users who can't distinguish
+    /// the color badge still get unambiguous state.
+    private func statusIcon(_ status: InvoiceStatus) -> String {
+        switch status {
+        case .draft: return "pencil.circle"
+        case .sent: return "paperplane"
+        case .paid: return "checkmark.circle.fill"
+        case .overdue: return "exclamationmark.triangle.fill"
         }
     }
 }
