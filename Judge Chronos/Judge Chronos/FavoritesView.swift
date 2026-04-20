@@ -32,14 +32,24 @@ struct FavoritesView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
+                let sorted = dataStore.favorites.sorted(by: { $0.sortOrder < $1.sortOrder })
                 ScrollView {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 12)], spacing: 12) {
-                        ForEach(dataStore.favorites.sorted(by: { $0.sortOrder < $1.sortOrder })) { favorite in
+                        ForEach(Array(sorted.enumerated()), id: \.element.id) { index, favorite in
                             FavoriteCard(favorite: favorite)
                                 .contextMenu {
                                     Button("Edit") { editingFavorite = favorite }
                                     Divider()
-                                    Button("Delete") { dataStore.deleteFavorite(favorite) }
+                                    Button("Move Up") {
+                                        moveFavorite(favorite, in: sorted, by: -1)
+                                    }
+                                    .disabled(index == 0)
+                                    Button("Move Down") {
+                                        moveFavorite(favorite, in: sorted, by: +1)
+                                    }
+                                    .disabled(index == sorted.count - 1)
+                                    Divider()
+                                    Button("Delete", role: .destructive) { dataStore.deleteFavorite(favorite) }
                                 }
                         }
                     }
@@ -58,6 +68,23 @@ struct FavoritesView: View {
                 dataStore.updateFavorite(updated)
                 editingFavorite = nil
             }
+        }
+    }
+
+    /// Reorders favorites by rewriting `sortOrder` across the full list.
+    /// Swapping just the two affected favorites isn't enough if existing
+    /// sortOrder values collide, so we reassign contiguous indices.
+    private func moveFavorite(_ favorite: Favorite, in sorted: [Favorite], by delta: Int) {
+        guard let idx = sorted.firstIndex(where: { $0.id == favorite.id }) else { return }
+        let newIdx = idx + delta
+        guard sorted.indices.contains(newIdx) else { return }
+        var reordered = sorted
+        reordered.remove(at: idx)
+        reordered.insert(favorite, at: newIdx)
+        for (i, fav) in reordered.enumerated() {
+            var updated = fav
+            updated.sortOrder = i
+            dataStore.updateFavorite(updated)
         }
     }
 }
