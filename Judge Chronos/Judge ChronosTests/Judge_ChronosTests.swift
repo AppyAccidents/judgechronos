@@ -886,3 +886,153 @@ final class MockIngestionProvider: ActivityIngestionProvider {
         events
     }
 }
+
+@MainActor
+struct BrowserConsentRevocationTests {
+
+    enum Revocation: CaseIterable {
+        case consentWithdrawn, privateMode, trackingDisabled
+    }
+
+    @Test(arguments: Revocation.allCases)
+    func revocationStopsBrowserIngestionImmediately(_ revocation: Revocation) async throws {
+        let (store, host) = makeTrackingHost()
+        revoke(revocation, in: store)
+
+        // No coordinator `apply` here: the host itself must refuse the visit.
+        host.processTestMessage(visit("https://example.com/after", at: Date()))
+
+        #expect(host.activeSessions.isEmpty)
+    }
+
+    @Test(arguments: [Revocation.consentWithdrawn, .privateMode])
+    func revocationDiscardsTheOpenVisit(_ revocation: Revocation) async throws {
+        let (store, host) = makeTrackingHost()
+        let start = Date().addingTimeInterval(-60)
+        host.processTestMessage(visit("https://example.com/open", at: start))
+        revoke(revocation, in: store)
+
+        host.stopListening()
+
+        #expect(host.activeSessions.isEmpty)
+        #expect(host.recentSessions.isEmpty)
+        #expect(host.exportSessions(from: start.addingTimeInterval(-60), to: Date()).isEmpty)
+        #expect(store.browserVisitRecords.isEmpty)
+    }
+
+    @Test func turningOffBrowserTrackingKeepsTheConsentedVisit() async throws {
+        let (store, host) = makeTrackingHost()
+        host.processTestMessage(visit("https://example.com/open", at: Date().addingTimeInterval(-60)))
+        revoke(.trackingDisabled, in: store)
+
+        host.stopListening()
+
+        #expect(store.browserVisitRecords.map(\.url) == ["https://example.com/open"])
+    }
+
+    private func makeTrackingHost() -> (LocalDataStore, BrowserExtensionHost) {
+        let url = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("judge-chronos-revocation-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("local_data.json")
+        let store = LocalDataStore(fileURL: url)
+        store.updatePreferences {
+            $0.hasConsentedToActivityRecording = true
+            $0.privateModeEnabled = false
+            $0.browserTrackingEnabled = true
+        }
+        let host = BrowserExtensionHost.shared
+        host.stopListening()
+        host.clearHistory()
+        host.configure(dataStore: store)
+        return (store, host)
+    }
+
+    private func revoke(_ revocation: Revocation, in store: LocalDataStore) {
+        store.updatePreferences {
+            switch revocation {
+            case .consentWithdrawn: $0.hasConsentedToActivityRecording = false
+            case .privateMode: $0.privateModeEnabled = true
+            case .trackingDisabled: $0.browserTrackingEnabled = false
+            }
+        }
+    }
+
+    private func visit(_ url: String, at timestamp: Date) -> BrowserMessage {
+        BrowserMessage(
+            browser: "chrome",
+            url: url,
+            title: "Example",
+            domain: "example.com",
+            timestamp: timestamp,
+            tabId: "tab-1",
+            windowFocused: true
+        )
+    }
+}
+
+@MainActor
+struct UITestingIsolationTests {
+
+    private let allFlags = [
+        "app",
+        "--ui-testing-complete-onboarding",
+        "--ui-testing-enable-recording",
+        "--ui-testing-enable-browser-tracking"
+    ]
+
+    @Test func normalLaunchHasNoTestingConfiguration() async throws {
+        let environment = ["JUDGE_CHRONOS_STORE_DIR": "/tmp/anywhere", "JUDGE_CHRONOS_CHANNEL": "macAppStore"]
+        #expect(UITestingConfiguration.resolve(arguments: ["app"], environment: environment) == nil)
+    }
+
+    @Test func testLaunchStorageCannotBeRedirected() async throws {
+        let temporary = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+        let testing = try #require(UITestingConfiguration.resolve(
+            arguments: allFlags,
+            environment: ["JUDGE_CHRONOS_STORE_DIR": "/tmp/real-data"],
+            temporaryDirectory: temporary
+        ))
+
+        #expect(testing.storeFileURL.path.hasPrefix(temporary.path + "/judge-chronos-testing-"))
+    }
+
+    @Test func hostedUnitTestsUseIsolatedStorage() async throws {
+        let testing = UITestingConfiguration.resolve(
+            arguments: ["app"],
+            environment: ["XCTestConfigurationFilePath": "/tmp/config"]
+        )
+        #expect(testing != nil)
+    }
+
+    @Test func launchFlagsApplyToTheIsolatedStore() async throws {
+        let testing = try #require(UITestingConfiguration.resolve(arguments: allFlags, environment: [:]))
+        let store = LocalDataStore(fileURL: testing.storeFileURL)
+
+        store.applyUITestingLaunchFlags(testing)
+
+        #expect(store.preferences.hasCompletedOnboarding)
+        #expect(store.preferences.hasConsentedToActivityRecording)
+        #expect(store.preferences.browserTrackingEnabled)
+    }
+
+    @Test func launchFlagsNeverTouchAnyOtherStore() async throws {
+        let testing = try #require(UITestingConfiguration.resolve(arguments: allFlags, environment: [:]))
+        let url = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("judge-chronos-user-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("local_data.json")
+        let store = LocalDataStore(fileURL: url)
+        store.updatePreferences {
+            $0.hasCompletedOnboarding = false
+            $0.hasConsentedToActivityRecording = false
+            $0.privateModeEnabled = true
+            $0.browserTrackingEnabled = false
+        }
+
+        store.applyUITestingLaunchFlags(testing)
+
+        #expect(!store.preferences.hasCompletedOnboarding)
+        #expect(!store.preferences.hasConsentedToActivityRecording)
+        #expect(store.preferences.privateModeEnabled)
+        #expect(!store.preferences.browserTrackingEnabled)
+    }
+}

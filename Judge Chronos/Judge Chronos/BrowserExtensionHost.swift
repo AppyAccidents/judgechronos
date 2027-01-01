@@ -121,6 +121,11 @@ final class BrowserExtensionHost: ObservableObject {
     ]
 
     private init() {
+        // Test launches get a throwaway token and leave the user's defaults alone.
+        guard UITestingConfiguration.current == nil else {
+            connectionToken = UUID().uuidString.replacingOccurrences(of: "-", with: "")
+            return
+        }
         let defaults = UserDefaults.standard
         if let existing = defaults.string(forKey: tokenDefaultsKey), !existing.isEmpty {
             connectionToken = existing
@@ -158,15 +163,20 @@ final class BrowserExtensionHost: ObservableObject {
         loopbackServer = nil
         serverStatus = "Stopped"
 
-        for index in activeSessions.indices where activeSessions[index].isActive {
-            finishSession(at: index, endedAt: Date())
+        if isCaptureAllowed {
+            for index in activeSessions.indices where activeSessions[index].isActive {
+                finishSession(at: index, endedAt: Date())
+            }
+        } else {
+            // Consent withdrawn or Private Mode: drop open visits, keep nothing in memory.
+            activeSessions.removeAll()
         }
         loadPersistedHistory()
     }
 
     // MARK: - Message Handling
     func processIncomingPayload(_ payload: Data) {
-        guard isListening else { return }
+        guard isListening, isIngestionAllowed else { return }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         guard let event = try? decoder.decode(BrowserExtensionEvent.self, from: payload) else {
@@ -200,6 +210,7 @@ final class BrowserExtensionHost: ObservableObject {
         handleMessage(message, bypassListenerRequirement: false)
     }
 
+    #if DEBUG
     func processTestMessage(_ message: BrowserMessage) {
         handleMessage(message, bypassListenerRequirement: true)
     }
@@ -207,9 +218,20 @@ final class BrowserExtensionHost: ObservableObject {
     func closeTestSession(browser: String, endedAt: Date) {
         closeActiveSession(for: browser, endedAt: endedAt)
     }
+    #endif
+
+    // Read live from preferences, so revocation applies before the capture
+    // coordinator has had a chance to stop the listener.
+    private var isCaptureAllowed: Bool {
+        dataStore?.isRealtimeCaptureEnabled == true
+    }
+
+    private var isIngestionAllowed: Bool {
+        isCaptureAllowed && dataStore?.preferences.browserTrackingEnabled == true
+    }
 
     private func handleMessage(_ message: BrowserMessage, bypassListenerRequirement: Bool) {
-        guard isListening || bypassListenerRequirement else { return }
+        guard isListening || bypassListenerRequirement, isIngestionAllowed else { return }
 
         if let existingIndex = activeSessions.firstIndex(where: {
             $0.isActive &&
@@ -296,7 +318,7 @@ final class BrowserExtensionHost: ObservableObject {
     }
 
     private func persist(session: BrowserSession) {
-        guard session.duration >= minSessionDuration else { return }
+        guard isCaptureAllowed, session.duration >= minSessionDuration else { return }
         dataStore?.addBrowserSession(session)
         insertRecentHistory(session)
     }

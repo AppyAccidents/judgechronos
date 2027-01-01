@@ -59,12 +59,8 @@ final class Judge_ChronosUITests: XCTestCase {
 
     private func makeApp(arguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        let directory = URL(fileURLWithPath: NSTemporaryDirectory())
-            .appendingPathComponent("judge-chronos-ui-\(UUID().uuidString)", isDirectory: true)
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        app.launchEnvironment["JUDGE_CHRONOS_STORE_DIR"] = directory.path
         app.launchEnvironment["JUDGE_CHRONOS_CHANNEL"] = "macAppStore"
-        app.launchArguments = arguments
+        app.launchArguments = ["--ui-testing"] + arguments
         return app
     }
 

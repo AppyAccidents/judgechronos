@@ -19,7 +19,12 @@ final class Judge_ChronosUITestsLaunchTests: XCTestCase {
 
     @MainActor
     func testLaunch() throws {
+        if ProcessInfo.processInfo.environment["JUDGE_CHRONOS_RUN_UI_TESTS"] != "1" {
+            throw XCTSkip("Set JUDGE_CHRONOS_RUN_UI_TESTS=1 in a UI-capable environment to run macOS UI automation.")
+        }
         let app = XCUIApplication()
+        // Isolated storage: never launch against the user's real data.
+        app.launchArguments = ["--ui-testing"]
         app.launch()
 
         // Insert steps here to perform after app launch but before taking a screenshot,

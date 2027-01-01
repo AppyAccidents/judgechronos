@@ -113,16 +113,11 @@ struct ContentView: View {
     @State private var showingOnboardingFlow: Bool = false
 
     private var uiTestingSelectionOverride: SidebarItem? {
-        let arguments = ProcessInfo.processInfo.arguments
-        guard let index = arguments.firstIndex(of: "--ui-testing-selection"),
-              arguments.indices.contains(index + 1) else {
-            return nil
-        }
-        return SidebarItem(rawValue: arguments[index + 1])
+        UITestingConfiguration.current?.selection.flatMap(SidebarItem.init(rawValue:))
     }
 
     private var shouldForceOnboardingForUITests: Bool {
-        ProcessInfo.processInfo.arguments.contains("--ui-testing-force-onboarding")
+        UITestingConfiguration.current?.forcesOnboarding ?? false
     }
 
     var body: some View {

@@ -59,17 +59,31 @@ final class LocalDataStore: ObservableObject {
     private var invoiceById: [UUID: Invoice] = [:]
 
     private static func makeSharedStore() -> LocalDataStore {
-        let environment = ProcessInfo.processInfo.environment
-        let channelOverride = environment["JUDGE_CHRONOS_CHANNEL"].flatMap(DistributionChannel.init(rawValue:))
-        let channel = channelOverride ?? DistributionChannel.current
-
-        if let customDirectory = environment["JUDGE_CHRONOS_STORE_DIR"], !customDirectory.isEmpty {
-            let directoryURL = URL(fileURLWithPath: customDirectory, isDirectory: true)
-            let fileURL = directoryURL.appendingPathComponent("local_data.json")
-            return LocalDataStore(fileURL: fileURL, channel: channel)
+        guard let testing = UITestingConfiguration.current else {
+            return LocalDataStore()
         }
+        return LocalDataStore(
+            fileURL: testing.storeFileURL,
+            channel: testing.channelOverride.flatMap(DistributionChannel.init(rawValue:)) ?? .current
+        )
+    }
 
-        return LocalDataStore(channel: channel)
+    /// Applies the UI-test launch flags, but only to the isolated store that the
+    /// test configuration itself created.
+    func applyUITestingLaunchFlags(_ testing: UITestingConfiguration?) {
+        guard let testing, testing.storeFileURL == fileURL else { return }
+        updatePreferences { preferences in
+            if testing.completesOnboarding {
+                preferences.hasCompletedOnboarding = true
+            }
+            if testing.enablesRecording {
+                preferences.hasConsentedToActivityRecording = true
+                preferences.privateModeEnabled = false
+            }
+            if testing.enablesBrowserTracking {
+                preferences.browserTrackingEnabled = true
+            }
+        }
     }
 
     init(
