@@ -48,7 +48,7 @@ final class ReportingService {
                 totalDuration += duration
                 
                 // Project
-                byProject[session.projectId, default: 0] += duration
+                byProject[dataStoreEffectiveProjectId(session), default: 0] += duration
                 
                 // Category
                 byCategory[session.categoryId, default: 0] += duration
@@ -80,4 +80,8 @@ final class ReportingService {
             deltaDuration: current.totalDuration - previous.totalDuration
         )
     }
+}
+
+private func dataStoreEffectiveProjectId(_ session: Session) -> UUID? {
+    session.projectId ?? session.inferredProjectId
 }

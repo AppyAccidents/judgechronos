@@ -8,7 +8,6 @@ struct PostCallPrompt: View {
     @State private var selectedProjectId: UUID?
     @State private var selectedCategoryId: UUID?
     @State private var note: String = ""
-    @State private var isBillable: Bool = true
     
     private var suggestedProject: String? {
         CallDetector.shared.getSuggestedProject(for: call)
@@ -102,12 +101,6 @@ struct PostCallPrompt: View {
                         .textFieldStyle(.roundedBorder)
                 }
                 
-                // Billable toggle
-                if let projectId = selectedProjectId,
-                   let project = dataStore.projects.first(where: { $0.id == projectId }),
-                   project.isBillable {
-                    Toggle("Billable time", isOn: $isBillable)
-                }
             }
             
             Spacer()
@@ -133,28 +126,13 @@ struct PostCallPrompt: View {
     }
     
     private func logTime() {
-        // Create a session from the call
-        let session = Session(
-            id: UUID(),
-            startTime: call.startTime,
-            endTime: call.endTime ?? Date(),
-            sourceApp: call.app.displayName,
-            bundleId: call.app.bundleIdentifier,
-            lastWindowTitle: call.title ?? "Video Call",
-            windowTitleSamples: [call.title ?? "Video Call"],
-            overlappingMeetingIds: [],
-            rawEventIds: [],
+        dataStore.addCallSession(
+            from: call,
             projectId: selectedProjectId,
             categoryId: selectedCategoryId,
-            tagIds: [],
-            note: note.isEmpty ? nil : note,
-            isPrivate: false,
-            isIdle: false
+            note: note
         )
-        
-        // Add to data store
-        dataStore.addSession(session)
-        
+
         // Mark as logged
         CallDetector.shared.markCallAsLogged(call.id)
         
@@ -218,7 +196,8 @@ final class CallPromptManager: ObservableObject {
     
     private func shouldShowPrompt(for call: DetectedCall) -> Bool {
         // Only show prompt for calls longer than 5 minutes
-        return call.duration >= 300
+        guard call.duration >= 300 else { return false }
+        return !CallDetector.shared.wasRecentlyDismissed(call)
     }
     
     func dismiss() {

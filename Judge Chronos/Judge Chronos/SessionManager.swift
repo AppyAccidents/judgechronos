@@ -45,9 +45,13 @@ final class SessionManager {
             startTime: event.timestamp,
             endTime: event.timestamp.addingTimeInterval(event.duration),
             sourceApp: event.appName,
+            source: event.source,
             bundleId: event.bundleId,
             lastWindowTitle: event.windowTitle,
             windowTitleSamples: event.windowTitle.map { [$0] } ?? [],
+            documentPathSamples: [],
+            repoRootSamples: [],
+            gitBranchSamples: [],
             overlappingMeetingIds: [],
             rawEventIds: [event.id],
             projectId: nil,
@@ -64,6 +68,9 @@ final class SessionManager {
     private func canMerge(_ event: RawEvent, into session: Session) -> Bool {
         // 1. Must be same app
         guard event.appName == session.sourceApp else { return false }
+
+        // 1b. Must be same source
+        guard event.source == session.source else { return false }
         
         // 2. Must be same idle state
         let eventIsIdle = (event.source == .idle)

@@ -1,0 +1,30 @@
+{
+  "manifest_version": 2,
+  "name": "Judge Chronos - Safari Tracker",
+  "version": "1.0.0",
+  "description": "Track website time for Judge Chronos automatic time tracking",
+  "default_locale": "en",
+  "permissions": [
+    "activeTab",
+    "tabs",
+    "storage",
+    "<all_urls>"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "scripts": ["background.js"],
+    "persistent": true
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "browser_action": {
+    "default_popup": "popup.html"
+  }
+}

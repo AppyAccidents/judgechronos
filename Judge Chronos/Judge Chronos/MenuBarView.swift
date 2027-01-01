@@ -42,6 +42,7 @@ struct MenuBarView: View {
     @State private var selectedFocusCategory: UUID?
     @State private var timerProjectId: UUID?
     @State private var timerDescription = ""
+    @State private var customFocusDuration: String = "30"
     
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -65,9 +66,12 @@ struct MenuBarView: View {
                         Text(dataStore.categoryName(for: session.categoryId))
                             .font(.headline)
                         Button("Stop") {
+                            let name = dataStore.categoryName(for: session.categoryId)
                             dataStore.endActiveFocusSession()
+                            ToastCenter.shared.info("Focus session ended: \(name)")
                         }
                         .controlSize(.small)
+                        .accessibilityLabel("Stop focus session")
                     }
                 } else {
                     Button(action: { showFocusPicker.toggle() }) {
@@ -131,39 +135,40 @@ struct MenuBarView: View {
                         }
                         Spacer()
                         Button("Stop") {
+                            let label = timer.description ?? dataStore.projectName(for: timer.projectId)
                             ManualTimerService.shared.stopTimer(id: timer.id, dataStore: dataStore)
+                            ToastCenter.shared.info("Stopped: \(label)")
                         }
                         .controlSize(.mini)
+                        .accessibilityLabel("Stop timer \(timer.description ?? dataStore.projectName(for: timer.projectId))")
                     }
                 }
             }
 
-            // Quick timer start
-            HStack(spacing: 4) {
-                Picker("", selection: $timerProjectId) {
-                    Text("Project").tag(UUID?.none)
+            // Quick timer start — stacked vertically so the 320→380 width isn't fighting
+            // two text fields for space on systems with larger accessibility text.
+            VStack(alignment: .leading, spacing: 6) {
+                Picker("Project", selection: $timerProjectId) {
+                    Text("Select project").tag(UUID?.none)
                     ForEach(dataStore.projects.filter { !$0.archived }) { p in
                         Text(p.name).tag(Optional(p.id))
                     }
                 }
                 .labelsHidden()
-                .frame(width: 120)
+                .frame(maxWidth: .infinity)
 
-                TextField("Task", text: $timerDescription)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 80)
+                HStack(spacing: 6) {
+                    TextField("What are you working on?", text: $timerDescription)
+                        .textFieldStyle(.roundedBorder)
 
-                Button(action: {
-                    _ = ManualTimerService.shared.startTimer(
-                        dataStore: dataStore,
-                        projectId: timerProjectId,
-                        description: timerDescription.isEmpty ? nil : timerDescription
-                    )
-                    timerDescription = ""
-                }) {
-                    Image(systemName: "play.fill")
+                    Button(action: { startQuickTimer() }) {
+                        Label("Start", systemImage: "play.fill")
+                            .labelStyle(.iconOnly)
+                    }
+                    .controlSize(.small)
+                    .disabled(timerProjectId == nil && timerDescription.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .accessibilityLabel("Start timer")
                 }
-                .controlSize(.small)
             }
 
             // Favorites quick launch
@@ -181,6 +186,8 @@ struct MenuBarView: View {
                             description: fav.description,
                             isBillable: fav.isBillable
                         )
+                        let label = fav.description ?? dataStore.projectName(for: fav.projectId)
+                        ToastCenter.shared.success("Timer started: \(label)")
                     }) {
                         HStack {
                             Image(systemName: "star.fill")
@@ -192,6 +199,7 @@ struct MenuBarView: View {
                         }
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("Start timer: \(fav.description ?? dataStore.projectName(for: fav.projectId))")
                 }
             }
 
@@ -236,7 +244,7 @@ struct MenuBarView: View {
             }
         }
         .padding(12)
-        .frame(width: 320)
+        .frame(width: 380)
         .onAppear {
             dataSource.refresh(dataStore: dataStore)
         }
@@ -250,32 +258,78 @@ struct MenuBarView: View {
     }
     
     private var focusPicker: some View {
-        VStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: 12) {
             Text("Start Focus Session")
                 .font(.headline)
-            
+
             Picker("Category", selection: $selectedFocusCategory) {
-                Text("Select...").tag(UUID?.none)
+                Text("Select category…").tag(UUID?.none)
                 ForEach(dataStore.categories) { category in
                     Text(category.name).tag(category.id as UUID?)
                 }
             }
             .labelsHidden()
-            
-            HStack {
+
+            Text("Duration")
+                .font(.caption2)
+                .foregroundColor(.secondary)
+
+            HStack(spacing: 6) {
                 Button("25m") { startFocus(25) }
                 Button("45m") { startFocus(45) }
                 Button("60m") { startFocus(60) }
             }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+
+            HStack(spacing: 6) {
+                TextField("Custom", text: $customFocusDuration)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 70)
+                    .accessibilityLabel("Custom focus duration in minutes")
+                Text("min")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                Button("Start") { startCustomFocus() }
+                    .disabled(customFocusMinutes == nil)
+            }
         }
         .padding()
-        .frame(width: 200)
+        .frame(width: 260)
     }
-    
+
+    private var customFocusMinutes: Int? {
+        let trimmed = customFocusDuration.trimmingCharacters(in: .whitespaces)
+        guard let minutes = Int(trimmed), minutes > 0, minutes <= 480 else { return nil }
+        return minutes
+    }
+
     private func startFocus(_ minutes: Int) {
-        guard let savedId = selectedFocusCategory ?? dataStore.categories.first?.id else { return }
+        guard let savedId = selectedFocusCategory ?? dataStore.categories.first?.id else {
+            ToastCenter.shared.warning("Create a category first to start a focus session.")
+            return
+        }
         dataStore.startFocusSession(durationMinutes: minutes, categoryId: savedId)
         showFocusPicker = false
+        ToastCenter.shared.success("Focus session started (\(minutes) min)")
+    }
+
+    private func startCustomFocus() {
+        guard let minutes = customFocusMinutes else { return }
+        startFocus(minutes)
+    }
+
+    private func startQuickTimer() {
+        _ = ManualTimerService.shared.startTimer(
+            dataStore: dataStore,
+            projectId: timerProjectId,
+            description: timerDescription.isEmpty ? nil : timerDescription
+        )
+        let label = timerDescription.isEmpty
+            ? dataStore.projectName(for: timerProjectId)
+            : timerDescription
+        timerDescription = ""
+        ToastCenter.shared.success("Timer started: \(label)")
     }
 }
 
@@ -332,6 +386,13 @@ final class MenuBarDataSource: ObservableObject {
     func refresh(dataStore: LocalDataStore) {
         checkCurrentApp()
         Task {
+            guard dataStore.preferences.hasConsentedToActivityRecording else {
+                await MainActor.run {
+                    events = []
+                    lastError = "Activity recording is disabled until you grant consent in Settings."
+                }
+                return
+            }
             guard !dataStore.preferences.privateModeEnabled else {
                 await MainActor.run {
                     events = []

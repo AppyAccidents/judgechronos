@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 enum SidebarItem: String, CaseIterable, Identifiable {
     case dashboard
     case timeline
+    case browser
     case projects
     case clients
     case calendar
@@ -22,6 +23,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         switch self {
         case .dashboard: return "Dashboard"
         case .timeline: return "Timeline"
+        case .browser: return "Browser"
         case .projects: return "Projects"
         case .clients: return "Clients"
         case .calendar: return "Calendar"
@@ -37,6 +39,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         switch self {
         case .dashboard: return "square.grid.2x2"
         case .timeline: return "clock"
+        case .browser: return "globe"
         case .projects: return "folder"
         case .clients: return "person.2"
         case .calendar: return "calendar"
@@ -45,6 +48,45 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .reports: return "chart.bar"
         case .invoices: return "doc.text"
         case .settings: return "gearshape"
+        }
+    }
+
+    /// Keyboard shortcut key (digit 1–9, 0) for the navigation item. Settings
+    /// intentionally has no shortcut — it's not part of daily flow and using ⌘,
+    /// (the standard preferences shortcut) would require a larger refactor.
+    var shortcutKey: String? {
+        switch self {
+        case .dashboard:  return "1"
+        case .timeline:   return "2"
+        case .browser:    return "3"
+        case .calendar:   return "4"
+        case .projects:   return "5"
+        case .clients:    return "6"
+        case .favorites:  return "7"
+        case .rules:      return "8"
+        case .reports:    return "9"
+        case .invoices:   return "0"
+        case .settings:   return nil
+        }
+    }
+
+    /// Groups sidebar items into semantically related sections so the 11-item
+    /// flat list reads as a navigable hierarchy instead of an undifferentiated wall.
+    enum Section: String, CaseIterable, Identifiable {
+        case tracking = "Tracking"
+        case organize = "Organize"
+        case output = "Output"
+        case system = "System"
+
+        var id: String { rawValue }
+
+        var items: [SidebarItem] {
+            switch self {
+            case .tracking: return [.dashboard, .timeline, .browser, .calendar]
+            case .organize: return [.projects, .clients, .favorites, .rules]
+            case .output:   return [.reports, .invoices]
+            case .system:   return [.settings]
+            }
         }
     }
 }
@@ -64,27 +106,24 @@ struct ActivityGroupKey: Hashable {
 struct ContentView: View {
     @State private var selection: SidebarItem? = .timeline
     @EnvironmentObject private var dataStore: LocalDataStore
-    @EnvironmentObject private var viewModel: ActivityViewModel
+    @StateObject private var navigationCenter = NavigationCenter.shared
+    @StateObject private var accessibilityReader = AccessibilityReader.shared
+    @StateObject private var captureCoordinator = CaptureLifecycleCoordinator.shared
+    @StateObject private var callPromptManager = CallPromptManager.shared
     @State private var showingOnboardingFlow: Bool = false
+
+    private var uiTestingSelectionOverride: SidebarItem? {
+        UITestingConfiguration.current?.selection.flatMap(SidebarItem.init(rawValue:))
+    }
+
+    private var shouldForceOnboardingForUITests: Bool {
+        UITestingConfiguration.current?.forcesOnboarding ?? false
+    }
 
     var body: some View {
         NavigationSplitView {
-            VStack(spacing: 0) {
-                ForEach(SidebarItem.allCases) { item in
-                    Button(action: { selection = item }) {
-                        Label(item.label, systemImage: item.systemImage)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.vertical, 6)
-                            .padding(.horizontal, 12)
-                            .background(selection == item ? Color.accentColor.opacity(0.2) : Color.clear)
-                            .cornerRadius(6)
-                    }
-                    .buttonStyle(.plain)
-                }
-                Spacer()
-            }
-            .padding(8)
-            .navigationTitle("Judge Chronos")
+            sidebarContent
+                .navigationTitle("Judge Chronos")
         } detail: {
             detailView(for: selection ?? .dashboard)
         }
@@ -95,12 +134,115 @@ struct ContentView: View {
             OnboardingFlowView(isPresented: $showingOnboardingFlow)
                 .environmentObject(dataStore)
         }
-        .onAppear {
-            selection = .timeline
-            if !dataStore.preferences.hasCompletedOnboarding {
-                showingOnboardingFlow = true
+        .sheet(isPresented: Binding(
+            get: { callPromptManager.showingPrompt && callPromptManager.currentCall != nil },
+            set: { isPresented in
+                if !isPresented {
+                    callPromptManager.dismiss()
+                }
+            }
+        )) {
+            if let call = callPromptManager.currentCall {
+                PostCallPrompt(call: call)
+                    .environmentObject(dataStore)
             }
         }
+        .onAppear {
+            selection = uiTestingSelectionOverride ?? .timeline
+            if shouldForceOnboardingForUITests || !dataStore.preferences.hasCompletedOnboarding {
+                showingOnboardingFlow = true
+            }
+            accessibilityReader.checkPermissions()
+            captureCoordinator.apply(dataStore: dataStore)
+            // Start polling Full Disk Access so we can warn the user if they
+            // revoke it in System Settings after launch.
+            PermissionMonitor.shared.start(
+                store: dataStore,
+                requiresFullDiskAccess: { [weak dataStore] in
+                    dataStore?.activityCapabilities.requiresFullDiskAccess ?? false
+                }
+            )
+        }
+        .onChange(of: dataStore.preferences.browserTrackingEnabled) { _, _ in captureCoordinator.apply(dataStore: dataStore) }
+        .onChange(of: dataStore.preferences.postCallPromptEnabled) { _, _ in captureCoordinator.apply(dataStore: dataStore) }
+        .onChange(of: dataStore.preferences.hasConsentedToActivityRecording) { _, _ in captureCoordinator.apply(dataStore: dataStore) }
+        .onChange(of: dataStore.preferences.privateModeEnabled) { _, _ in captureCoordinator.apply(dataStore: dataStore) }
+        .onChange(of: accessibilityReader.isTrusted) { _, _ in
+            captureCoordinator.accessibilityTrustChanged(dataStore: dataStore)
+        }
+        // React to ⌘<digit> and ⌘K commands published by NavigationCenter.
+        .onChange(of: navigationCenter.navigationTick) { _, _ in
+            if let raw = navigationCenter.pendingItemRaw,
+               let item = SidebarItem(rawValue: raw) {
+                selection = item
+            }
+        }
+        .sheet(isPresented: $navigationCenter.showCommandPalette) {
+            CommandPaletteView(
+                isPresented: $navigationCenter.showCommandPalette,
+                onNavigate: { item in
+                    selection = item
+                    navigationCenter.showCommandPalette = false
+                }
+            )
+            .environmentObject(dataStore)
+        }
+    }
+
+    @ViewBuilder
+    private var sidebarContent: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: AppTheme.Spacing.m) {
+                ForEach(SidebarItem.Section.allCases) { section in
+                    sidebarSection(section)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(AppTheme.Spacing.s)
+        }
+    }
+
+    @ViewBuilder
+    private func sidebarSection(_ section: SidebarItem.Section) -> some View {
+        VStack(alignment: .leading, spacing: AppTheme.Spacing.xs) {
+            Text(section.rawValue.uppercased())
+                .font(.caption2)
+                .fontWeight(.semibold)
+                .foregroundColor(.secondary)
+                .padding(.horizontal, AppTheme.Spacing.m)
+                .padding(.top, AppTheme.Spacing.xs)
+                .accessibilityAddTraits(.isHeader)
+
+            ForEach(section.items) { item in
+                sidebarButton(item)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func sidebarButton(_ item: SidebarItem) -> some View {
+        let shortcutKey = item.shortcutKey
+        Button(action: { selection = item }) {
+            HStack {
+                Label(item.label, systemImage: item.systemImage)
+                Spacer()
+                if let shortcutKey {
+                    Text("\u{2318}\(shortcutKey)")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 6)
+            .padding(.horizontal, AppTheme.Spacing.m)
+            .background(selection == item ? Color.accentColor.opacity(AppTheme.Opacity.subtle) : Color.clear)
+            .cornerRadius(AppTheme.Radius.s + 2)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(item.label)
+        .accessibilityAddTraits(selection == item ? [.isButton, .isSelected] : .isButton)
+        .help(shortcutKey.map { "\(item.label) (\u{2318}\($0))" } ?? item.label)
     }
 
     @ViewBuilder
@@ -110,6 +252,8 @@ struct ContentView: View {
             ProductivityDashboard()
         case .timeline:
             TimelineView()
+        case .browser:
+            BrowserTrackingView()
         case .projects:
             ProjectHierarchyView()
         case .clients:
@@ -121,7 +265,7 @@ struct ContentView: View {
         case .rules:
             RulesView()
         case .reports:
-            ReportsView()
+            ReportBuilderView()
         case .invoices:
             InvoiceManagementView()
         case .settings:
@@ -134,10 +278,21 @@ struct TimelineView: View {
     @EnvironmentObject private var viewModel: ActivityViewModel
     @EnvironmentObject private var dataStore: LocalDataStore
     @StateObject private var accessibilityReader = AccessibilityReader.shared
-    @StateObject private var idleMonitor = IdleMonitor.shared
     @State private var searchText: String = ""
     @State private var showingDailyReview: Bool = false
     @State private var showingFocusSession: Bool = false
+
+    // Multi-select state. Stored as event keys (stable IDs) so the selection
+    // survives a list refresh. `selectionMode == false` hides the checkboxes
+    // to keep the default view uncluttered.
+    @State private var selectionMode: Bool = false
+    @State private var selectedEventKeys: Set<String> = []
+    @State private var bulkCategoryId: UUID?
+
+    // UndoManager from the environment so ⌘Z reverts the most recent bulk
+    // category reassignment. We capture prior state before mutating so the
+    // undo closure can restore it exactly.
+    @Environment(\.undoManager) private var undoManager
 
     private var filteredEvents: [ActivityEvent] {
         let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -175,14 +330,18 @@ struct TimelineView: View {
         VStack(alignment: .leading, spacing: 12) {
             StatusHeaderView()
 
+            if !dataStore.preferences.hasConsentedToActivityRecording {
+                RecordingConsentBanner()
+            }
+
             if dataStore.preferences.privateModeEnabled {
                 PrivateModeBannerView()
             }
 
-            if !dataStore.activityCapabilities.requiresFullDiskAccess {
+            if !dataStore.activityCapabilities.requiresFullDiskAccess && dataStore.preferences.hasConsentedToActivityRecording {
                 HStack {
                     Image(systemName: "shield")
-                    Text("Privacy-safe automatic tracking: frontmost app, window title, and meetings.")
+                    Text(dataStore.activityCapabilities.automaticTrackingDescription)
                     Spacer()
                 }
                 .font(.subheadline)
@@ -219,22 +378,23 @@ struct TimelineView: View {
             }
 
             timelineList
-        }
-        .onChange(of: accessibilityReader.isTrusted) { trusted, _ in
-            if trusted {
-                accessibilityReader.startPolling(dataStore: dataStore)
-                idleMonitor.startMonitoring(dataStore: dataStore)
-            } else {
-                accessibilityReader.stopPolling()
-                idleMonitor.stopMonitoring()
+
+            if selectionMode && !selectedEventKeys.isEmpty {
+                bulkActionBar
             }
         }
         .padding()
         .toolbar {
             ToolbarItemGroup {
+                if viewModel.isLoading {
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityLabel("Loading activity")
+                }
                 Button("Refresh") {
                     viewModel.refresh()
                 }
+                .disabled(viewModel.isLoading)
                 Button("Daily Review") {
                     showingDailyReview = true
                 }
@@ -242,30 +402,27 @@ struct TimelineView: View {
                 Button("Focus Session") {
                     showingFocusSession = true
                 }
-                Button("Export CSV") {
-                    exportCSV()
+                if viewModel.isSuggestingCategories {
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityLabel("AI suggesting categories")
                 }
                 Button("AI Suggest") {
                     viewModel.suggestCategoriesFromRecent()
+                    ToastCenter.shared.info("Requesting AI category suggestions…")
                 }
-                .disabled(!isAIAvailable)
+                .disabled(!isAIAvailable || viewModel.isSuggestingCategories)
+                Button(selectionMode ? "Done" : "Select") {
+                    selectionMode.toggle()
+                    if !selectionMode { selectedEventKeys.removeAll() }
+                }
+                .disabled(viewModel.events.isEmpty)
+                .help("Multi-select events to reassign their category in bulk")
             }
         }
         .navigationTitle("Timeline")
         .onAppear {
             viewModel.refresh()
-            if accessibilityReader.isTrusted {
-                accessibilityReader.startPolling(dataStore: dataStore)
-                idleMonitor.startMonitoring(dataStore: dataStore)
-            }
-            Task {
-                if !CalendarService.shared.hasAccess {
-                    _ = try? await CalendarService.shared.requestAccess()
-                }
-                await MainActor.run {
-                    viewModel.refresh()
-                }
-            }
         }
         .onChange(of: dataStore.assignments) { _, _ in
             viewModel.reapplyCategories()
@@ -356,7 +513,12 @@ struct TimelineView: View {
                             VStack(alignment: .leading, spacing: 6) {
                                 sectionHeader(for: groupKey, events: events)
                                 ForEach(events) { event in
-                                    TimelineRow(event: event)
+                                    TimelineRow(
+                                        event: event,
+                                        selectionMode: selectionMode,
+                                        isSelected: selectedEventKeys.contains(event.eventKey),
+                                        onToggleSelection: { toggleSelection(event) }
+                                    )
                                 }
                             }
                             .padding(.vertical, 4)
@@ -365,6 +527,90 @@ struct TimelineView: View {
                 }
             }
         }
+    }
+
+    /// Floating action bar shown when the user has at least one event selected
+    /// while in select mode. Lets them reassign the category for all selected
+    /// events in one click, with toast confirmation.
+    private var bulkActionBar: some View {
+        HStack(spacing: 12) {
+            Text("\(selectedEventKeys.count) selected")
+                .fontWeight(.medium)
+
+            Picker("Category", selection: $bulkCategoryId) {
+                Text("Auto").tag(UUID?.none)
+                ForEach(dataStore.categories) { category in
+                    Text(category.name).tag(Optional(category.id))
+                }
+            }
+            .labelsHidden()
+            .frame(width: 220)
+
+            Button("Apply") { applyBulkCategory() }
+                .buttonStyle(.borderedProminent)
+                .disabled(selectedEventKeys.isEmpty)
+
+            Button("Clear") {
+                selectedEventKeys.removeAll()
+            }
+            .disabled(selectedEventKeys.isEmpty)
+
+            Spacer()
+
+            Button("Done") {
+                selectionMode = false
+                selectedEventKeys.removeAll()
+            }
+        }
+        .padding(10)
+        .background(
+            RoundedRectangle(cornerRadius: 10)
+                .fill(Color(NSColor.controlBackgroundColor))
+                .shadow(color: .black.opacity(0.25), radius: 6, x: 0, y: 2)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(AppTheme.Colors.accent.opacity(0.4), lineWidth: 1)
+        )
+    }
+
+    private func toggleSelection(_ event: ActivityEvent) {
+        if selectedEventKeys.contains(event.eventKey) {
+            selectedEventKeys.remove(event.eventKey)
+        } else {
+            selectedEventKeys.insert(event.eventKey)
+        }
+    }
+
+    private func applyBulkCategory() {
+        let selected = selectedEventKeys
+        guard !selected.isEmpty else { return }
+
+        // Snapshot of prior assignments (nil means "no assignment — fell back
+        // to rules/focus/auto"). We restore exactly this map on undo so the
+        // operation is perfectly reversible even when mixed categories were
+        // previously set.
+        let priorAssignments: [String: UUID?] = selected.reduce(into: [:]) { acc, key in
+            acc[key] = dataStore.assignments[key]
+        }
+        let targetId = bulkCategoryId
+        let dataStoreRef = dataStore
+
+        for key in selected {
+            dataStoreRef.assignCategory(eventKey: key, categoryId: targetId)
+        }
+
+        let name = targetId.map { dataStoreRef.categoryName(for: $0) } ?? "Auto"
+        ToastCenter.shared.success("Reassigned \(selected.count) event\(selected.count == 1 ? "" : "s") to \(name) (\u{2318}Z to undo)")
+        selectedEventKeys.removeAll()
+
+        undoManager?.registerUndo(withTarget: dataStoreRef) { store in
+            for (key, prior) in priorAssignments {
+                store.assignCategory(eventKey: key, categoryId: prior)
+            }
+            ToastCenter.shared.info("Bulk reassignment undone")
+        }
+        undoManager?.setActionName("Bulk Category Assignment")
     }
 
     private func sectionHeader(for groupKey: ActivityGroupKey, events: [ActivityEvent]) -> some View {
@@ -381,22 +627,6 @@ struct TimelineView: View {
     private func dayHeader(for date: Date) -> some View {
         Text(date.formatted(date: .abbreviated, time: .omitted))
             .font(.headline)
-    }
-
-    private func exportCSV() {
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.commaSeparatedText]
-        panel.nameFieldStringValue = "judge-chronos-\(formattedDateForFilename()).csv"
-        panel.canCreateDirectories = true
-        panel.begin { result in
-            guard result == .OK, let url = panel.url else { return }
-            do {
-                let csv = CSVExporter.export(events: viewModel.events, dataStore: dataStore)
-                try csv.write(to: url, atomically: true, encoding: .utf8)
-            } catch {
-                // ignored; export errors surface in Reports view
-            }
-        }
     }
 
     private func formattedDateForFilename() -> String {
@@ -437,6 +667,9 @@ struct StatusHeaderView: View {
     }
 
     private var statusText: String {
+        if !dataStore.preferences.hasConsentedToActivityRecording {
+            return "Activity recording disabled"
+        }
         if dataStore.preferences.privateModeEnabled {
             return "Private mode enabled"
         }
@@ -450,6 +683,9 @@ struct StatusHeaderView: View {
     }
 
     private var statusIcon: String {
+        if !dataStore.preferences.hasConsentedToActivityRecording {
+            return "hand.raised"
+        }
         if dataStore.preferences.privateModeEnabled {
             return "eye.slash"
         }
@@ -463,10 +699,26 @@ struct StatusHeaderView: View {
     }
 
     private var statusColor: Color {
+        if !dataStore.preferences.hasConsentedToActivityRecording { return AppTheme.Colors.statusWarning }
         if dataStore.preferences.privateModeEnabled { return AppTheme.Colors.statusWarning }
         if viewModel.showingOnboarding && dataStore.activityCapabilities.requiresFullDiskAccess { return AppTheme.Colors.statusWarning }
         if viewModel.errorMessage != nil { return AppTheme.Colors.statusError }
         return AppTheme.Colors.statusReady
+    }
+}
+
+struct RecordingConsentBanner: View {
+    var body: some View {
+        HStack {
+            Image(systemName: "hand.raised")
+            Text("Judge Chronos records activity locally only after you enable activity recording.")
+            Spacer()
+        }
+        .font(.subheadline)
+        .foregroundColor(.secondary)
+        .padding(10)
+        .background(AppTheme.Colors.warning.opacity(0.12))
+        .cornerRadius(8)
     }
 }
 
@@ -547,7 +799,10 @@ struct OnboardingFlowView: View {
     @State private var step: Int = 0
     @State private var workStart: Date = Date()
     @State private var workEnd: Date = Date()
+    @State private var enableActivityRecording: Bool = false
     @State private var enablePrivateMode: Bool = false
+    @State private var enableBrowserTracking: Bool = true
+    @State private var enablePostCallPrompts: Bool = true
     @State private var exclusionPattern: String = ""
     @State private var selectedCategories: Set<String> = []
     @State private var didLoad: Bool = false
@@ -566,16 +821,19 @@ struct OnboardingFlowView: View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Welcome to Judge Chronos")
                 .font(.title2)
+                .accessibilityIdentifier("onboarding-title")
             Text("Let’s set up your day so tracking feels effortless.")
                 .foregroundColor(.secondary)
 
             TabView(selection: $step) {
-                workHoursStep
+                permissionsStep
                     .tag(0)
-                privacyStep
+                workHoursStep
                     .tag(1)
-                categoriesStep
+                privacyStep
                     .tag(2)
+                categoriesStep
+                    .tag(3)
             }
             .tabViewStyle(.automatic)
 
@@ -587,9 +845,9 @@ struct OnboardingFlowView: View {
 
                 Spacer()
 
-                if step < 2 {
+                if step < 3 {
                     Button("Next") {
-                        step = min(2, step + 1)
+                        step = min(3, step + 1)
                     }
                 } else {
                     Button("Finish") {
@@ -601,7 +859,8 @@ struct OnboardingFlowView: View {
             }
         }
         .padding(24)
-        .frame(width: 520, height: 420)
+        .frame(width: 560, height: 520)
+        .accessibilityIdentifier("onboarding-sheet")
         .onAppear {
             if !didLoad {
                 loadDefaults()
@@ -610,9 +869,78 @@ struct OnboardingFlowView: View {
         }
     }
 
+    /// Permissions step — placed first because without Full Disk Access the app
+    /// cannot read the system activity database, and the rest of the setup is
+    /// meaningless without that. Accessibility and Calendar are optional and
+    /// framed as such, not as surprises users discover later.
+    private var permissionsStep: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("1. Grant permissions")
+                .font(.headline)
+            Text("Judge Chronos works entirely on your Mac — nothing leaves your device.")
+                .foregroundColor(.secondary)
+
+            GroupBox {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Image(systemName: "lock.shield.fill")
+                            .foregroundColor(.accentColor)
+                        Text("Full Disk Access")
+                            .fontWeight(.semibold)
+                        Spacer()
+                        Text("Required")
+                            .font(.caption)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.red.opacity(0.2))
+                            .cornerRadius(4)
+                    }
+                    Text("Needed to read the macOS activity database that powers tracking.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    Button("Open System Settings") {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                    .controlSize(.small)
+                }
+            }
+
+            GroupBox {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Image(systemName: "accessibility")
+                            .foregroundColor(.accentColor)
+                        Text("Accessibility")
+                            .fontWeight(.semibold)
+                        Spacer()
+                        Text("Optional")
+                            .font(.caption)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.secondary.opacity(0.15))
+                            .cornerRadius(4)
+                    }
+                    Text("Lets us distinguish window titles — e.g. \u{201C}Chrome — Docs\u{201D} from \u{201C}Chrome — YouTube\u{201D}. You can grant this later from Settings.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    Button("Grant Accessibility") {
+                        AccessibilityReader.shared.promptForPermissions()
+                    }
+                    .controlSize(.small)
+                }
+            }
+
+            Text("You can always revisit permissions from the sidebar later.")
+                .font(.caption2)
+                .foregroundColor(.secondary)
+        }
+    }
+
     private var workHoursStep: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("1. Work hours")
+            Text("2. Work hours")
                 .font(.headline)
             Text("Set your typical working hours.")
                 .foregroundColor(.secondary)
@@ -627,12 +955,23 @@ struct OnboardingFlowView: View {
 
     private var privacyStep: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("2. Privacy")
+            Text("3. Privacy")
                 .font(.headline)
+                .accessibilityIdentifier("onboarding-privacy-step")
             Text("Control what is tracked and when.")
                 .foregroundColor(.secondary)
 
+            Toggle("Enable activity recording on this Mac", isOn: $enableActivityRecording)
+            Text("Judge Chronos keeps activity data on-device and only records apps, window titles, browser visits, and call prompts after you turn this on.")
+                .font(.footnote)
+                .foregroundColor(.secondary)
+
             Toggle("Enable Private Mode (pause tracking)", isOn: $enablePrivateMode)
+                .disabled(!enableActivityRecording)
+            Toggle("Track browser activity with extensions", isOn: $enableBrowserTracking)
+                .disabled(!enableActivityRecording)
+            Toggle("Show post-call logging prompts", isOn: $enablePostCallPrompts)
+                .disabled(!enableActivityRecording)
 
             HStack {
                 TextField("Exclude apps containing…", text: $exclusionPattern)
@@ -650,13 +989,14 @@ struct OnboardingFlowView: View {
             }
         }
         .padding(.top, 8)
+        .accessibilityIdentifier("onboarding-privacy-pane")
     }
 
     private var categoriesStep: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("3. Starter categories")
+            Text("4. Starter categories")
                 .font(.headline)
-            Text("Pick a few categories to get going.")
+            Text("Pick a few categories to get going. You can add, rename, or remove any of these later.")
                 .foregroundColor(.secondary)
 
             ForEach(suggestedCategories, id: \.self) { name in
@@ -679,8 +1019,14 @@ struct OnboardingFlowView: View {
         let prefs = dataStore.preferences
         workStart = dateForTime(prefs.workDayStart)
         workEnd = dateForTime(prefs.workDayEnd)
+        enableActivityRecording = prefs.hasConsentedToActivityRecording
         enablePrivateMode = prefs.privateModeEnabled
-        selectedCategories = Set(suggestedCategories.prefix(4))
+        enableBrowserTracking = prefs.browserTrackingEnabled
+        enablePostCallPrompts = prefs.postCallPromptEnabled
+        // Starter categories are suggested, not auto-selected. Users who skip this
+        // step can always add categories later from Settings; pre-checking them
+        // made the onboarding feel pushier than needed.
+        selectedCategories = []
     }
 
     private func completeOnboarding() {
@@ -690,7 +1036,10 @@ struct OnboardingFlowView: View {
         dataStore.updatePreferences { prefs in
             prefs.workDayStart = startString
             prefs.workDayEnd = endString
+            prefs.hasConsentedToActivityRecording = enableActivityRecording
             prefs.privateModeEnabled = enablePrivateMode
+            prefs.browserTrackingEnabled = enableBrowserTracking
+            prefs.postCallPromptEnabled = enablePostCallPrompts
             prefs.hasCompletedOnboarding = true
         }
         for name in selectedCategories {
@@ -703,6 +1052,16 @@ struct OnboardingFlowView: View {
         let hour = Int(parts.first ?? "9") ?? 9
         let minute = Int(parts.dropFirst().first ?? "0") ?? 0
         return Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: Date()) ?? Date()
+    }
+
+    private var calendarStatusText: String {
+        if !CalendarService.shared.hasAccess {
+            return "Calendar meeting correlation is not granted"
+        }
+        if !dataStore.preferences.calendarIntegrationEnabled {
+            return "Calendar meeting correlation is turned off"
+        }
+        return "Calendar meeting correlation is active"
     }
 
     private func timeFormatter() -> DateFormatter {
@@ -718,6 +1077,10 @@ struct TimelineRow: View {
     @EnvironmentObject private var dataStore: LocalDataStore
 
     let event: ActivityEvent
+    var selectionMode: Bool = false
+    var isSelected: Bool = false
+    var onToggleSelection: (() -> Void)? = nil
+
     private var session: Session? {
         dataStore.sessions.first(where: { $0.id == event.id })
     }
@@ -725,6 +1088,14 @@ struct TimelineRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
+                if selectionMode {
+                    Button(action: { onToggleSelection?() }) {
+                        Image(systemName: isSelected ? "checkmark.square.fill" : "square")
+                            .foregroundColor(isSelected ? .accentColor : .secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(isSelected ? "Selected, tap to deselect" : "Not selected, tap to select")
+                }
                 Text("Start: \(Formatting.formatTime(event.startTime))")
                 Spacer()
                 Text("Duration: \(Formatting.formatDuration(event.duration))")
@@ -773,6 +1144,16 @@ struct TimelineRow: View {
                             .foregroundColor(AppTheme.Colors.secondary)
                     }
                     if let session {
+                        let inferredProjectName = session.projectId == nil ? dataStore.projectName(for: session.inferredProjectId) : nil
+                        let inferredActivityName = session.projectId == nil ? dataStore.inferredActivityName(for: session) : nil
+                        if inferredProjectName != nil || inferredActivityName != nil {
+                            Text(inferenceSummary(projectName: inferredProjectName, activityName: inferredActivityName))
+                                .font(.footnote)
+                                .foregroundColor(AppTheme.Colors.primary)
+                                .help(dataStore.inferenceReasons(for: session).map(\.summary).joined(separator: "\n"))
+                        }
+                    }
+                    if let session {
                         Text("Confidence \(Int(session.inferenceConfidence * 100))%")
                             .font(.footnote)
                             .foregroundColor(.secondary)
@@ -784,6 +1165,21 @@ struct TimelineRow: View {
             }
         }
         .padding(.vertical, 4)
+    }
+
+    private func inferenceSummary(projectName: String?, activityName: String?) -> String {
+        let project = projectName?.isEmpty == false ? projectName : nil
+        let activity = activityName?.isEmpty == false ? activityName : nil
+        switch (project, activity) {
+        case let (project?, activity?):
+            return "Auto: \(project) • \(activity)"
+        case let (project?, nil):
+            return "Auto project: \(project)"
+        case let (nil, activity?):
+            return "Auto activity: \(activity)"
+        case (nil, nil):
+            return "Auto"
+        }
     }
 
     private var aiSuggestionView: some View {
@@ -1434,6 +1830,7 @@ struct SettingsView: View {
     @EnvironmentObject private var viewModel: ActivityViewModel
     @EnvironmentObject private var dataStore: LocalDataStore
     @StateObject private var accessibilityReader = AccessibilityReader.shared
+    @StateObject private var browserHost = BrowserExtensionHost.shared
     @StateObject private var donationService = DonationService.shared
     @State private var exclusionPattern: String = ""
     @State private var goalCategoryId: UUID? = nil
@@ -1459,6 +1856,12 @@ struct SettingsView: View {
 
             Section("Permissions Diagnostics") {
                 HStack {
+                    Text("Activity Recording")
+                    Spacer()
+                    Text(dataStore.preferences.hasConsentedToActivityRecording ? "Enabled" : "Disabled")
+                        .foregroundColor(dataStore.preferences.hasConsentedToActivityRecording ? AppTheme.Colors.statusReady : AppTheme.Colors.statusWarning)
+                }
+                HStack {
                     Text("Accessibility")
                     Spacer()
                     Text(accessibilityReader.isTrusted ? "Granted" : "Not granted")
@@ -1477,6 +1880,14 @@ struct SettingsView: View {
                          ? "Not directly readable by apps. If activity import fails, enable it for Judge Chronos and relaunch."
                          : "Not required in this distribution.")
                         .foregroundColor(.secondary)
+                        .multilineTextAlignment(.trailing)
+                        .frame(maxWidth: 360, alignment: .trailing)
+                }
+                HStack(alignment: .top) {
+                    Text("Browser Bridge")
+                    Spacer()
+                    Text(browserHost.serverStatus)
+                        .foregroundColor(browserHost.isListening ? AppTheme.Colors.statusReady : AppTheme.Colors.statusWarning)
                         .multilineTextAlignment(.trailing)
                         .frame(maxWidth: 360, alignment: .trailing)
                 }
@@ -1511,6 +1922,14 @@ struct SettingsView: View {
             }
 
             Section("Privacy") {
+                Toggle("Enable local activity recording", isOn: Binding(
+                    get: { dataStore.preferences.hasConsentedToActivityRecording },
+                    set: { newValue in
+                        dataStore.updatePreferences { $0.hasConsentedToActivityRecording = newValue }
+                        viewModel.refresh()
+                    }
+                ))
+
                 Toggle("Private mode (pause tracking)", isOn: Binding(
                     get: { dataStore.preferences.privateModeEnabled },
                     set: { newValue in
@@ -1518,6 +1937,26 @@ struct SettingsView: View {
                         viewModel.refresh()
                     }
                 ))
+
+                Toggle("Browser tracking with extensions", isOn: Binding(
+                    get: { dataStore.preferences.browserTrackingEnabled },
+                    set: { newValue in
+                        dataStore.updatePreferences { $0.browserTrackingEnabled = newValue }
+                    }
+                ))
+                .disabled(!dataStore.preferences.hasConsentedToActivityRecording)
+
+                Toggle("Post-call logging prompts", isOn: Binding(
+                    get: { dataStore.preferences.postCallPromptEnabled },
+                    set: { newValue in
+                        dataStore.updatePreferences { $0.postCallPromptEnabled = newValue }
+                    }
+                ))
+                .disabled(!dataStore.preferences.hasConsentedToActivityRecording)
+
+                Text("All activity data stays on-device. Browser tracking uses the local extension bridge, and call prompts only appear after detected meetings end.")
+                    .font(.footnote)
+                    .foregroundColor(.secondary)
 
                 HStack {
                     TextField("Exclude apps containing…", text: $exclusionPattern)
@@ -1767,10 +2206,10 @@ struct SettingsView: View {
             Section("Integrations") {
                 HStack {
                     Label(
-                        CalendarService.shared.hasAccess ? "Calendar meeting correlation is active" : "Calendar meeting correlation is not granted",
-                        systemImage: CalendarService.shared.hasAccess ? "checkmark.circle.fill" : "xmark.circle"
+                        calendarStatusText,
+                        systemImage: CalendarService.shared.hasAccess && dataStore.preferences.calendarIntegrationEnabled ? "checkmark.circle.fill" : "xmark.circle"
                     )
-                    .foregroundColor(CalendarService.shared.hasAccess ? AppTheme.Colors.statusReady : AppTheme.Colors.statusWarning)
+                    .foregroundColor(CalendarService.shared.hasAccess && dataStore.preferences.calendarIntegrationEnabled ? AppTheme.Colors.statusReady : AppTheme.Colors.statusWarning)
                     Spacer()
                     if !CalendarService.shared.hasAccess {
                         Button("Grant Access") {
@@ -1783,21 +2222,33 @@ struct SettingsView: View {
                         }
                     }
                 }
-                Toggle("Email summary (coming soon)", isOn: Binding(
-                    get: { dataStore.preferences.emailSummaryEnabled },
+                Toggle("Correlate sessions with calendar events", isOn: Binding(
+                    get: { dataStore.preferences.calendarIntegrationEnabled },
                     set: { newValue in
-                        dataStore.updatePreferences { $0.emailSummaryEnabled = newValue }
+                        dataStore.updatePreferences { $0.calendarIntegrationEnabled = newValue }
+                        viewModel.refresh()
                     }
                 ))
+                .disabled(!CalendarService.shared.hasAccess || !dataStore.preferences.hasConsentedToActivityRecording)
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle("Email summary", isOn: .constant(false))
+                        .disabled(true)
+                        .accessibilityIdentifier("email-summary-toggle")
+                    Text("Not available in this release. Judge Chronos keeps summaries local and does not send email yet.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
             }
 
             Section("Data & Backup") {
-                Toggle("Back up data to iCloud (coming soon)", isOn: Binding(
-                    get: { dataStore.preferences.iCloudBackupEnabled },
-                    set: { newValue in
-                        dataStore.updatePreferences { $0.iCloudBackupEnabled = newValue }
-                    }
-                ))
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle("Back up data to iCloud", isOn: .constant(false))
+                        .disabled(true)
+                        .accessibilityIdentifier("icloud-backup-toggle")
+                    Text("Not available in this release. All data stays in the local Judge Chronos application support folder.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
                 Button("Reveal Local Data Folder") {
                     revealDataFolder()
                 }
@@ -1805,6 +2256,7 @@ struct SettingsView: View {
         }
         .padding()
         .navigationTitle("Settings")
+        .accessibilityIdentifier("settings-form")
         .onAppear {
             accessibilityReader.checkPermissions()
             Task {
@@ -1836,6 +2288,16 @@ struct SettingsView: View {
         let hour = Int(parts.first ?? "9") ?? 9
         let minute = Int(parts.dropFirst().first ?? "0") ?? 0
         return Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: Date()) ?? Date()
+    }
+
+    private var calendarStatusText: String {
+        if !CalendarService.shared.hasAccess {
+            return "Calendar meeting correlation is not granted"
+        }
+        if !dataStore.preferences.calendarIntegrationEnabled {
+            return "Calendar meeting correlation is turned off"
+        }
+        return "Calendar meeting correlation is active"
     }
 
     private func timeFormatter() -> DateFormatter {
@@ -1945,4 +2407,186 @@ enum JSONExporter {
     ContentView()
         .environmentObject(store)
         .environmentObject(ActivityViewModel(dataStore: store))
+}
+
+// MARK: - Command Palette
+
+/// One entry in the ⌘K command palette. A navigation target, a project,
+/// client, or category — everything the user might want to jump to.
+struct CommandPaletteItem: Identifiable, Hashable {
+    enum Kind {
+        case screen(SidebarItem)
+        case project(UUID)
+        case client(UUID)
+        case category(UUID)
+    }
+
+    let id: String
+    let kind: Kind
+    let title: String
+    let subtitle: String
+    let systemImage: String
+
+    // Identity-based equality: `id` is already unique per item, so comparing
+    // and hashing by id avoids having to make `Kind` conform to Hashable.
+    static func == (lhs: CommandPaletteItem, rhs: CommandPaletteItem) -> Bool {
+        lhs.id == rhs.id
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+    }
+}
+
+/// ⌘K palette. Lists every navigable screen plus all projects, clients,
+/// categories. Type-ahead filter uses a simple substring match.
+struct CommandPaletteView: View {
+    @EnvironmentObject private var dataStore: LocalDataStore
+    @Binding var isPresented: Bool
+    let onNavigate: (SidebarItem) -> Void
+
+    @State private var query: String = ""
+    @State private var selectedIndex: Int = 0
+    @FocusState private var searchFocused: Bool
+
+    private var allItems: [CommandPaletteItem] {
+        var items: [CommandPaletteItem] = SidebarItem.allCases.map { item in
+            let shortcut = item.shortcutKey.map { " · \u{2318}\($0)" } ?? ""
+            return CommandPaletteItem(
+                id: "screen-\(item.rawValue)",
+                kind: .screen(item),
+                title: item.label,
+                subtitle: "Screen\(shortcut)",
+                systemImage: item.systemImage
+            )
+        }
+        for project in dataStore.projects where !project.archived {
+            items.append(CommandPaletteItem(
+                id: "project-\(project.id.uuidString)",
+                kind: .project(project.id),
+                title: project.name,
+                subtitle: "Project",
+                systemImage: "folder.fill"
+            ))
+        }
+        for client in dataStore.clients where !client.archived {
+            items.append(CommandPaletteItem(
+                id: "client-\(client.id.uuidString)",
+                kind: .client(client.id),
+                title: client.name,
+                subtitle: "Client",
+                systemImage: "person.fill"
+            ))
+        }
+        for category in dataStore.categories {
+            items.append(CommandPaletteItem(
+                id: "category-\(category.id.uuidString)",
+                kind: .category(category.id),
+                title: category.name,
+                subtitle: "Category",
+                systemImage: "tag.fill"
+            ))
+        }
+        return items
+    }
+
+    private var filteredItems: [CommandPaletteItem] {
+        let trimmed = query.trimmingCharacters(in: .whitespaces)
+        if trimmed.isEmpty { return allItems }
+        let q = trimmed.lowercased()
+        return allItems.filter {
+            $0.title.lowercased().contains(q) || $0.subtitle.lowercased().contains(q)
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: AppTheme.Spacing.s) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundColor(.secondary)
+                TextField("Jump to screen, project, client…", text: $query)
+                    .textFieldStyle(.plain)
+                    .font(.title3)
+                    .focused($searchFocused)
+                    .onSubmit { commitSelection() }
+                    .onChange(of: query) { _, _ in selectedIndex = 0 }
+                Button(action: { isPresented = false }) {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundColor(.secondary)
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+                .accessibilityLabel("Close palette")
+            }
+            .padding(AppTheme.Spacing.m)
+
+            Divider()
+
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(Array(filteredItems.enumerated()), id: \.element.id) { index, item in
+                        paletteRow(item: item, isSelected: index == selectedIndex)
+                            .onTapGesture { selectedIndex = index; commitSelection() }
+                    }
+                    if filteredItems.isEmpty {
+                        Text("No matches")
+                            .foregroundColor(.secondary)
+                            .padding(AppTheme.Spacing.l)
+                    }
+                }
+            }
+            .frame(maxHeight: 400)
+        }
+        .frame(width: 560)
+        .background(
+            RoundedRectangle(cornerRadius: AppTheme.Radius.l)
+                .fill(Color(NSColor.windowBackgroundColor))
+        )
+        .onAppear { searchFocused = true }
+        .onKeyPress(.upArrow) {
+            selectedIndex = max(0, selectedIndex - 1)
+            return .handled
+        }
+        .onKeyPress(.downArrow) {
+            selectedIndex = min(filteredItems.count - 1, selectedIndex + 1)
+            return .handled
+        }
+    }
+
+    @ViewBuilder
+    private func paletteRow(item: CommandPaletteItem, isSelected: Bool) -> some View {
+        HStack(spacing: AppTheme.Spacing.m) {
+            Image(systemName: item.systemImage)
+                .frame(width: 20)
+                .foregroundColor(isSelected ? .white : .accentColor)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(item.title)
+                    .foregroundColor(isSelected ? .white : .primary)
+                Text(item.subtitle)
+                    .font(.caption)
+                    .foregroundColor(isSelected ? .white.opacity(0.8) : .secondary)
+            }
+            Spacer()
+        }
+        .padding(.horizontal, AppTheme.Spacing.m)
+        .padding(.vertical, AppTheme.Spacing.s)
+        .background(isSelected ? Color.accentColor : Color.clear)
+    }
+
+    private func commitSelection() {
+        let filtered = filteredItems
+        guard filtered.indices.contains(selectedIndex) else { return }
+        let item = filtered[selectedIndex]
+        switch item.kind {
+        case .screen(let screen):
+            onNavigate(screen)
+        case .project:
+            onNavigate(.projects)
+        case .client:
+            onNavigate(.clients)
+        case .category:
+            onNavigate(.rules)
+        }
+        isPresented = false
+    }
 }

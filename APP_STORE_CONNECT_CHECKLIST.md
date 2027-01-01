@@ -1,37 +1,57 @@
-# Mac App Store + Donations Checklist
+# App Store Connect Checklist
+
+Use this checklist for the `Judge Chronos MAS` listing and submission workflow.
 
 ## App Record
-- Create app in App Store Connect with bundle ID: `berkerceylan.Judge-Chronos-MAS`
+
+- App name: `Judge Chronos`
+- Platform: macOS
+- Bundle ID: `berkerceylan.Judge-Chronos-MAS`
 - Price: Free
 - Category: Productivity
 
-## In-App Purchases (Consumable Tips)
+## Metadata
+
+- Description should describe the MAS build accurately:
+  - sandboxed app
+  - local-only activity storage
+  - optional Accessibility, Calendar, and browser-extension workflows
+  - optional tip purchases with no feature unlock
+- Source copy from `app-store/metadata/en-US/`.
+- Screenshots should only show MAS-supported flows.
+- Screenshot planning lives in `app-store/SCREENSHOTS.md`.
+- Privacy Policy URL should explain local-only storage and optional permissions.
+- Source policy lives in `PRIVACY_POLICY.md`.
+- Support URL should point to the project support surface.
+- Source support page lives in `SUPPORT.md`.
+- Promotional text, subtitle, and keywords should avoid promising unsupported team/cloud features.
+
+## In-App Purchases
+
 - `tip.small`
 - `tip.medium`
 - `tip.large`
 
-Each product should include:
-- Display name
-- Description (optional donation, no feature unlock)
-- Price tier
-- Review screenshot
+For each product:
+- display name is localized if needed
+- description makes clear it is an optional tip
+- screenshot/review asset is present
+- no copy implies feature gating
 
-## Metadata
-- App description should state:
-  - tracking uses frontmost app/window title and optional calendar context
-  - donations are optional and do not unlock features
-- Privacy details for Calendar and Accessibility permissions
+## Review Notes
 
-## Submission Notes (Suggested)
-- This is a free productivity app.
-- In-App Purchases are optional consumable tips to support development.
-- No content/features are locked behind purchases.
-- macOS App Store build is sandboxed and does not read protected system databases.
-- Calendar and Accessibility are used only for activity context.
+- Paste the current template from `APP_STORE_REVIEW_NOTES.md`.
+- Explicitly mention:
+  - Accessibility use for active window titles
+  - Calendar use for meeting overlays
+  - localhost browser-extension bridge
+  - local-only data handling
+  - the MAS-vs-direct capability split
 
-## Pre-Submission Validation
-- Archive `Judge Chronos MAS` target in Release.
-- Confirm sandbox entitlement:
-  - `codesign -d --entitlements :- <Judge Chronos MAS.app>`
-- Confirm donation products load in StoreKit sandbox.
-- Submit app + all three IAPs in the same review cycle.
+## Before Submission
+
+- Attach the correct build to the macOS version.
+- Confirm the version metadata matches the archived build.
+- Confirm the privacy manifest is present in the built app.
+- Confirm the review contact information is filled in.
+- Confirm optional tip IAPs are ready for review if they are part of the release.

@@ -20,6 +20,7 @@ struct ProjectHierarchyView: View {
     @State private var dropTargetId: UUID?
     @State private var searchText = ""
     @State private var showArchived = false
+    @State private var projectPendingDeletion: Project?
     
     private var projectTree: [ProjectNode] {
         buildTree(projects: filteredProjects, parentId: nil, level: 0)
@@ -33,65 +34,9 @@ struct ProjectHierarchyView: View {
     
     var body: some View {
         VStack(spacing: 0) {
-            // Search and Filter Bar
-            HStack {
-                Image(systemName: "magnifyingglass")
-                    .foregroundColor(.secondary)
-                TextField("Search projects...", text: $searchText)
-                    .textFieldStyle(.plain)
-                if !searchText.isEmpty {
-                    Button(action: { searchText = "" }) {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundColor(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                }
-                Toggle("Show Archived", isOn: $showArchived)
-                    .toggleStyle(.checkbox)
-            }
-            .padding()
-            .background(Color(NSColor.controlBackgroundColor))
-            
-            // Project Tree
-            List {
-                ForEach(projectTree) { node in
-                    ProjectNodeView(
-                        node: node,
-                        expandedIds: $expandedProjectIds,
-                        selectedId: $selectedProjectId,
-                        dropTargetId: $dropTargetId,
-                        onExpandToggle: { toggleExpansion(node.id) },
-                        onSelect: { selectedProjectId = node.id },
-                        onEdit: { editingProject = node.project },
-                        onDelete: { deleteProject(node.project) },
-                        onDrop: { handleDrop(dropped: $0, onto: node.project) }
-                    )
-                    .listRowBackground(selectedProjectId == node.id ? Color.accentColor.opacity(0.1) : Color.clear)
-                }
-                
-                if projectTree.isEmpty {
-                    EmptyProjectsView()
-                }
-            }
-            .listStyle(.plain)
-            
-            // Bottom Toolbar
-            HStack {
-                Button(action: { showingAddSheet = true }) {
-                    Label("Add Project", systemImage: "plus")
-                }
-                
-                Spacer()
-                
-                if let selectedId = selectedProjectId,
-                   let project = dataStore.projects.first(where: { $0.id == selectedId }) {
-                    Text("\(project.name) selected")
-                        .foregroundColor(.secondary)
-                        .font(.caption)
-                }
-            }
-            .padding()
-            .background(Color(NSColor.controlBackgroundColor))
+            searchBar
+            projectList
+            bottomToolbar
         }
         .sheet(isPresented: $showingAddSheet) {
             ProjectEditorView(project: nil) { newProject in
@@ -105,6 +50,107 @@ struct ProjectHierarchyView: View {
                 editingProject = nil
             }
         }
+        .modifier(DeleteProjectConfirmationModifier(
+            pendingDeletion: $projectPendingDeletion,
+            selectedProjectId: $selectedProjectId,
+            onConfirm: { project in dataStore.deleteProject(project) },
+            titleProvider: deletionPromptTitle,
+            messageProvider: deletionPromptMessage
+        ))
+    }
+
+    @ViewBuilder private var searchBar: some View {
+        HStack {
+            Image(systemName: "magnifyingglass")
+                .foregroundColor(.secondary)
+                .accessibilityHidden(true)
+            TextField("Search projects...", text: $searchText)
+                .textFieldStyle(.plain)
+                .accessibilityLabel("Search projects")
+            if !searchText.isEmpty {
+                Button(action: { searchText = "" }) {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundColor(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+            Toggle("Show Archived", isOn: $showArchived)
+                .toggleStyle(.checkbox)
+        }
+        .padding()
+        .background(Color(NSColor.controlBackgroundColor))
+    }
+
+    @ViewBuilder private var projectList: some View {
+        List {
+            ForEach(projectTree) { node in
+                ProjectNodeView(
+                    node: node,
+                    expandedIds: $expandedProjectIds,
+                    selectedId: $selectedProjectId,
+                    dropTargetId: $dropTargetId,
+                    onExpandToggle: { toggleExpansion(node.id) },
+                    onSelect: { selectedProjectId = node.id },
+                    onEdit: { editingProject = node.project },
+                    onDelete: { deleteProject(node.project) },
+                    onDrop: { handleDrop(dropped: $0, onto: node.project) },
+                    onDropAbove: { handleReorder(dropped: $0, relativeTo: node.project, insertBefore: true) },
+                    onDropBelow: { handleReorder(dropped: $0, relativeTo: node.project, insertBefore: false) },
+                    resolveDroppedProject: { id in dataStore.projects.first(where: { $0.id == id }) }
+                )
+                .listRowBackground(selectedProjectId == node.id ? Color.accentColor.opacity(0.1) : Color.clear)
+            }
+
+            if projectTree.isEmpty {
+                EmptyProjectsView()
+            }
+        }
+        .listStyle(.plain)
+    }
+
+    @ViewBuilder private var bottomToolbar: some View {
+        HStack {
+            Button(action: { showingAddSheet = true }) {
+                Label("Add Project", systemImage: "plus")
+            }
+            Spacer()
+            if let selectedId = selectedProjectId,
+               let project = dataStore.projects.first(where: { $0.id == selectedId }) {
+                Text("\(project.name) selected")
+                    .foregroundColor(.secondary)
+                    .font(.caption)
+            }
+        }
+        .padding()
+        .background(Color(NSColor.controlBackgroundColor))
+    }
+
+    private func childCount(of project: Project) -> Int {
+        dataStore.projects.filter { $0.parentId == project.id }.count
+    }
+
+    private func sessionCount(for project: Project) -> Int {
+        dataStore.sessions.filter { $0.projectId == project.id }.count
+    }
+
+    private func deletionPromptTitle(for project: Project?) -> String {
+        guard let project = project else { return "" }
+        return "Delete \u{201C}\(project.name)\u{201D}?"
+    }
+
+    private func deletionPromptMessage(for project: Project) -> String {
+        var lines: [String] = []
+        let children = childCount(of: project)
+        let sessions = sessionCount(for: project)
+        if children > 0 {
+            lines.append("\(children) sub-project\(children == 1 ? "" : "s") will be orphaned.")
+        }
+        if sessions > 0 {
+            lines.append("\(sessions) time entr\(sessions == 1 ? "y" : "ies") will lose their project assignment.")
+        }
+        lines.append("This cannot be undone.")
+        return lines.joined(separator: " ")
     }
     
     // MARK: - Tree Building
@@ -133,22 +179,52 @@ struct ProjectHierarchyView: View {
     }
     
     private func deleteProject(_ project: Project) {
-        // Check if project has children
-        let hasChildren = dataStore.projects.contains { $0.parentId == project.id }
-        if hasChildren {
-            // Show confirmation dialog about child projects
-        }
-        dataStore.deleteProject(project)
+        // Route through the confirmation dialog. The dialog builds a message that
+        // surfaces how many child projects and sessions will be affected so the user
+        // understands the blast radius before committing to the delete.
+        projectPendingDeletion = project
     }
     
     private func handleDrop(dropped: Project, onto target: Project) {
         // Prevent dropping onto itself or its descendants
         guard dropped.id != target.id else { return }
         guard !isDescendant(projectId: target.id, of: dropped.id) else { return }
-        
-        // Move the project
+
+        // Center-zone drop = nest as child of the target.
         dataStore.moveProject(dropped.id, toParent: target.id)
         dropTargetId = nil
+        ToastCenter.shared.success("\u{201C}\(dropped.name)\u{201D} is now a sub-project of \u{201C}\(target.name)\u{201D}")
+    }
+
+    /// Insert `dropped` as a sibling of `target`, positioned just above or just
+    /// below it. Uses `createdAt` as the sort key (the tree already sorts by
+    /// createdAt), shifting the dropped project's timestamp by 1 millisecond so
+    /// it lands in the expected slot without adding a new `sortOrder` field.
+    private func handleReorder(dropped: Project, relativeTo target: Project, insertBefore: Bool) {
+        guard dropped.id != target.id else { return }
+        guard !isDescendant(projectId: target.id, of: dropped.id) else {
+            ToastCenter.shared.warning("Can't drop a project into its own sub-project.")
+            return
+        }
+
+        // First move it under the same parent so they become siblings.
+        if dropped.parentId != target.parentId {
+            dataStore.moveProject(dropped.id, toParent: target.parentId)
+        }
+
+        // Nudge createdAt so sibling sort puts it in the requested position.
+        let delta: TimeInterval = insertBefore ? -0.001 : 0.001
+        let newTimestamp = target.createdAt.addingTimeInterval(delta)
+
+        // Update in place. `updateProject` preserves the record while writing
+        // the new timestamp back to persistent storage.
+        var updated = dataStore.projects.first(where: { $0.id == dropped.id }) ?? dropped
+        updated.createdAt = newTimestamp
+        dataStore.updateProject(updated)
+
+        dropTargetId = nil
+        let position = insertBefore ? "above" : "below"
+        ToastCenter.shared.success("\u{201C}\(dropped.name)\u{201D} moved \(position) \u{201C}\(target.name)\u{201D}")
     }
     
     private func isDescendant(projectId: UUID, of ancestorId: UUID) -> Bool {
@@ -162,6 +238,46 @@ struct ProjectHierarchyView: View {
     }
 }
 
+// MARK: - Delete Confirmation Modifier
+/// Extracted from `ProjectHierarchyView.body` to keep the main view's expression
+/// under the Swift type-checker's complexity budget. Presents a destructive
+/// confirmation with a dynamic message describing affected sub-projects and
+/// sessions, so the user understands the blast radius before deleting.
+private struct DeleteProjectConfirmationModifier: ViewModifier {
+    @Binding var pendingDeletion: Project?
+    @Binding var selectedProjectId: UUID?
+    let onConfirm: (Project) -> Void
+    let titleProvider: (Project?) -> String
+    let messageProvider: (Project) -> String
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(
+            titleProvider(pendingDeletion),
+            isPresented: isPresentedBinding,
+            titleVisibility: .visible,
+            presenting: pendingDeletion
+        ) { project in
+            Button("Delete", role: .destructive) {
+                onConfirm(project)
+                if selectedProjectId == project.id { selectedProjectId = nil }
+                pendingDeletion = nil
+            }
+            Button("Cancel", role: .cancel) {
+                pendingDeletion = nil
+            }
+        } message: { project in
+            Text(messageProvider(project))
+        }
+    }
+
+    private var isPresentedBinding: Binding<Bool> {
+        Binding(
+            get: { pendingDeletion != nil },
+            set: { if !$0 { pendingDeletion = nil } }
+        )
+    }
+}
+
 // MARK: - Project Node View
 struct ProjectNodeView: View {
     let node: ProjectNode
@@ -172,10 +288,41 @@ struct ProjectNodeView: View {
     let onSelect: () -> Void
     let onEdit: () -> Void
     let onDelete: () -> Void
+    /// Drop on the middle 50% of the row → nest as child.
     let onDrop: (Project) -> Void
-    
+    /// Drop on top 25% → insert as sibling above this row.
+    var onDropAbove: ((Project) -> Void)? = nil
+    /// Drop on bottom 25% → insert as sibling below this row.
+    var onDropBelow: ((Project) -> Void)? = nil
+    /// Resolves a dragged UUID string back into the full `Project` so we can
+    /// pass it to the drop handlers.
+    var resolveDroppedProject: ((UUID) -> Project?)? = nil
+
     @State private var isDragging = false
-    @State private var isTargeted = false
+    @State private var isTargeted = false           // Center zone (nest)
+    @State private var isTargetedAbove = false      // Top zone (insert above)
+    @State private var isTargetedBelow = false      // Bottom zone (insert below)
+
+    private enum DropIntent { case above, below, nest }
+
+    /// Extracts the first UUID-stringy payload from the drop providers and
+    /// dispatches to the appropriate parent callback.
+    private func handleZoneDrop(providers: [NSItemProvider], intent: DropIntent) -> Bool {
+        guard let provider = providers.first else { return false }
+        _ = provider.loadObject(ofClass: NSString.self) { payload, _ in
+            guard let string = payload as? String,
+                  let id = UUID(uuidString: string) else { return }
+            Task { @MainActor in
+                guard let dropped = resolveDroppedProject?(id) else { return }
+                switch intent {
+                case .above: onDropAbove?(dropped)
+                case .below: onDropBelow?(dropped)
+                case .nest:  onDrop(dropped)
+                }
+            }
+        }
+        return true
+    }
     
     var body: some View {
         HStack(spacing: 4) {
@@ -247,17 +394,67 @@ struct ProjectNodeView: View {
         }
         .padding(.vertical, 2)
         .padding(.horizontal, 4)
-        .background(isTargeted ? Color.accentColor.opacity(0.2) : Color.clear)
+        // Center zone nest target — lights up the whole row when the middle
+        // 50% is the current hover zone.
+        .background((isTargeted && !isTargetedAbove && !isTargetedBelow)
+                    ? Color.accentColor.opacity(AppTheme.Opacity.subtle)
+                    : Color.clear)
         .cornerRadius(4)
+        // Insertion bars — a 2pt accent line slides in above or below the row
+        // when the user hovers the top / bottom 25% zones with a dragged item.
+        .overlay(alignment: .top) {
+            if isTargetedAbove {
+                Capsule()
+                    .fill(Color.accentColor)
+                    .frame(height: 2)
+                    .padding(.horizontal, 4)
+                    .transition(.opacity)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if isTargetedBelow {
+                Capsule()
+                    .fill(Color.accentColor)
+                    .frame(height: 2)
+                    .padding(.horizontal, 4)
+                    .transition(.opacity)
+            }
+        }
+        // Top 25% strip — sibling-above insertion target. Overlays hit-test
+        // first, so this catches drops even though the full row is also a
+        // drop target below.
+        .overlay(alignment: .top) {
+            Color.clear
+                .frame(maxWidth: .infinity)
+                .frame(height: 7)
+                .contentShape(Rectangle())
+                .onDrop(of: [.text], isTargeted: $isTargetedAbove) { providers in
+                    handleZoneDrop(providers: providers, intent: .above)
+                }
+        }
+        // Bottom 25% strip — sibling-below insertion target.
+        .overlay(alignment: .bottom) {
+            Color.clear
+                .frame(maxWidth: .infinity)
+                .frame(height: 7)
+                .contentShape(Rectangle())
+                .onDrop(of: [.text], isTargeted: $isTargetedBelow) { providers in
+                    handleZoneDrop(providers: providers, intent: .below)
+                }
+        }
         .onTapGesture { onSelect() }
         .onDrag {
             isDragging = true
             return NSItemProvider(object: node.id.uuidString as NSString)
         }
+        // Remaining middle area — nest-as-child target. Top/bottom overlays
+        // capture the 7pt strips; everything else falls through here.
         .onDrop(of: [.text], isTargeted: $isTargeted) { providers in
-            // Handle drop
-            return true
+            handleZoneDrop(providers: providers, intent: .nest)
         }
+        .animation(.easeInOut(duration: 0.1), value: isTargeted)
+        .animation(.easeInOut(duration: 0.1), value: isTargetedAbove)
+        .animation(.easeInOut(duration: 0.1), value: isTargetedBelow)
         .contextMenu {
             Button(action: onEdit) {
                 Label("Edit", systemImage: "pencil")
@@ -275,7 +472,9 @@ struct ProjectNodeView: View {
             }
         }
         
-        // Render children if expanded
+        // Render children if expanded. Recursive ProjectNodeView propagates
+        // all drop callbacks so nested rows also support the full above/
+        // below/nest zone set.
         if expandedIds.contains(node.id) {
             ForEach(node.children) { childNode in
                 ProjectNodeView(
@@ -293,7 +492,10 @@ struct ProjectNodeView: View {
                     onSelect: { selectedId = childNode.id },
                     onEdit: onEdit,
                     onDelete: onDelete,
-                    onDrop: onDrop
+                    onDrop: onDrop,
+                    onDropAbove: onDropAbove,
+                    onDropBelow: onDropBelow,
+                    resolveDroppedProject: resolveDroppedProject
                 )
             }
         }

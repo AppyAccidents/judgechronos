@@ -47,11 +47,14 @@ struct VisualTimelineView: View {
                     .font(.caption)
                 }
                 
-                // Smart Grouping
+                // Smart Grouping — surfaces the SmartGrouper suggestions as a
+                // toast summary. Previously the action only `print()`-ed to
+                // console, which looked broken from a user's perspective.
                 Button(action: { autoGroup() }) {
                     Image(systemName: "wand.and.stars")
                 }
-                .help("Auto-Group Context Switches")
+                .help("Preview auto-detected context-switch clusters")
+                .accessibilityLabel("Auto-detect context switch clusters")
             }
             .padding()
             .background(AppTheme.Colors.background.opacity(0.92))
@@ -136,18 +139,18 @@ struct VisualTimelineView: View {
     
     private func autoGroup() {
         let suggestions = SmartGrouper.shared.suggestGroups(events: viewModel.events, categories: dataStore.categories)
-        if let first = suggestions.first {
-             // For MVP, just select the first event of the first group to show "Hey look here"
-             // Or showing a nice alert list would be better.
-             // Let's just print for now or maybe trigger a modal?
-             // Actually, let's create a temporary session for them?
-             // No, "Visualize suggested groups" was the goal.
-             // Let's print to console for Verification or add a small banner.
-             print("Found \(suggestions.count) smart groups.")
-             for group in suggestions {
-                 print("Group: \(group.title) (\(group.events.count) items)")
-             }
+        guard !suggestions.isEmpty else {
+            ToastCenter.shared.info("No context-switch clusters detected in today's timeline.")
+            return
         }
+        let summary: String
+        if suggestions.count == 1, let first = suggestions.first {
+            summary = "1 cluster: \u{201C}\(first.title)\u{201D} (\(first.events.count) events)"
+        } else {
+            let top = suggestions.prefix(2).map { "\($0.title) (\($0.events.count))" }.joined(separator: ", ")
+            summary = "\(suggestions.count) clusters detected — \(top)\(suggestions.count > 2 ? ", …" : "")"
+        }
+        ToastCenter.shared.success(summary)
     }
 }
 
@@ -197,29 +200,26 @@ struct TimelineCanvas: View {
             for event in events {
                 // Calculate position relative to start of day
                 let startOffset = event.startTime.timeIntervalSince(startOfDay)
-                let endOffset = event.endTime.timeIntervalSince(startOfDay)
-                
+
                 let x = CGFloat(startOffset / 60.0) * pixelsPerMinute
                 let width = CGFloat(event.duration / 60.0) * pixelsPerMinute
-                
+
                 // Avoid drawing invisible blocks
                 if width < 1 { continue }
-                
-                let rect = CGRect(x: x, y: 0, width: width, height: blockHeight)
-                
-                // Determine Color
+
                 let color = colorForEvent(event)
-                
-                // Draw Block
-                let path = Path(roundedRect: rect, cornerRadius: 4)
-                context.fill(path, with: .color(color))
-                
-                // Draw Label (if wide enough)
-                if width > 30 {
-                   /* let label = Text(event.appDisplayName)
-                        .font(.caption2)
-                        .foregroundColor(.white)
-                    context.draw(label, in: rect) */
+
+                if event.isIdle {
+                    // Idle events render as a shorter, muted strip anchored to
+                    // the bottom so they're clearly distinct from real activity.
+                    let stripHeight = blockHeight * 0.35
+                    let rect = CGRect(x: x, y: blockHeight - stripHeight, width: width, height: stripHeight)
+                    let path = Path(roundedRect: rect, cornerRadius: 2)
+                    context.fill(path, with: .color(color))
+                } else {
+                    let rect = CGRect(x: x, y: 0, width: width, height: blockHeight)
+                    let path = Path(roundedRect: rect, cornerRadius: 4)
+                    context.fill(path, with: .color(color))
                 }
             }
         }

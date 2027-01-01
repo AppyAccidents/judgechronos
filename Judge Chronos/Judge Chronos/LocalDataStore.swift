@@ -15,7 +15,7 @@ final class LocalDataStore: ObservableObject {
     @Published private(set) var focusSessions: [FocusSession] = []
     @Published private(set) var goals: [Goal] = []
 
-    static let shared = LocalDataStore(channel: .current)
+    static let shared = makeSharedStore()
 
     @Published private(set) var rawEvents: [RawEvent] = []
     @Published private(set) var sessions: [Session] = []
@@ -23,6 +23,8 @@ final class LocalDataStore: ObservableObject {
     @Published private(set) var tags: [Tag] = []
     @Published private(set) var ruleMatches: [RuleMatch] = []
     @Published private(set) var contextEvents: [ContextEvent] = []
+    @Published private(set) var browserVisitRecords: [BrowserVisitRecord] = []
+    @Published private(set) var learnedCorrections: [LearnedCorrection] = []
 
     @Published private(set) var clients: [Client] = []
     @Published private(set) var activities: [Activity] = []
@@ -43,6 +45,7 @@ final class LocalDataStore: ObservableObject {
     private var lastImportAttempt: Date?
     private let importThrottleInterval: TimeInterval = 3.0
     private let maxContextEvents = 2_000
+    private let maxLearnedCorrections = 400
     private var rawEventHashes: Set<String> = []
     
     // MARK: - Performance: Dictionary-based indices for O(1) lookups
@@ -54,6 +57,34 @@ final class LocalDataStore: ObservableObject {
     private var clientById: [UUID: Client] = [:]
     private var activityById: [UUID: Activity] = [:]
     private var invoiceById: [UUID: Invoice] = [:]
+
+    private static func makeSharedStore() -> LocalDataStore {
+        guard let testing = UITestingConfiguration.current else {
+            return LocalDataStore()
+        }
+        return LocalDataStore(
+            fileURL: testing.storeFileURL,
+            channel: testing.channelOverride.flatMap(DistributionChannel.init(rawValue:)) ?? .current
+        )
+    }
+
+    /// Applies the UI-test launch flags, but only to the isolated store that the
+    /// test configuration itself created.
+    func applyUITestingLaunchFlags(_ testing: UITestingConfiguration?) {
+        guard let testing, testing.storeFileURL == fileURL else { return }
+        updatePreferences { preferences in
+            if testing.completesOnboarding {
+                preferences.hasCompletedOnboarding = true
+            }
+            if testing.enablesRecording {
+                preferences.hasConsentedToActivityRecording = true
+                preferences.privateModeEnabled = false
+            }
+            if testing.enablesBrowserTracking {
+                preferences.browserTrackingEnabled = true
+            }
+        }
+    }
 
     init(
         fileURL: URL? = nil,
@@ -88,6 +119,10 @@ final class LocalDataStore: ObservableObject {
         ingestionProvider.capabilities
     }
 
+    var isRealtimeCaptureEnabled: Bool {
+        preferences.hasConsentedToActivityRecording && !preferences.privateModeEnabled
+    }
+
     func load() {
         var decoded: LocalData?
         if let data = try? Data(contentsOf: fileURL),
@@ -103,6 +138,8 @@ final class LocalDataStore: ObservableObject {
         goals = decoded?.goals ?? []
         projects = decoded?.projects ?? []
         tags = decoded?.tags ?? []
+        browserVisitRecords = decoded?.browserVisitRecords ?? []
+        learnedCorrections = decoded?.learnedCorrections ?? []
         preferences = decoded?.preferences ?? .default
         clients = decoded?.clients ?? []
         activities = decoded?.activities ?? []
@@ -134,6 +171,7 @@ final class LocalDataStore: ObservableObject {
         sessions.sort { $0.startTime < $1.startTime }
         contextEvents.sort { $0.timestamp < $1.timestamp }
         ruleMatches.sort { $0.timestamp < $1.timestamp }
+        browserVisitRecords.sort { $0.startTime < $1.startTime }
         rawEventHashes = Set(rawEvents.map(\.metadataHash))
         
         // Build lookup indices for performance
@@ -314,6 +352,9 @@ final class LocalDataStore: ObservableObject {
         categories.removeAll { $0.id == category.id }
         rules.removeAll { $0.targetCategoryId == category.id }
         assignments = assignments.filter { $0.value != category.id }
+        for index in learnedCorrections.indices where learnedCorrections[index].categoryId == category.id {
+            learnedCorrections[index].categoryId = nil
+        }
         indexRemove(categoryId: category.id)
         persist(.immediate)
     }
@@ -323,6 +364,7 @@ final class LocalDataStore: ObservableObject {
     func addProject(_ project: Project) {
         projects.append(project)
         indexAdd(project: project)
+        reevaluateAllSessions()
         persist(.immediate)
     }
     
@@ -330,6 +372,7 @@ final class LocalDataStore: ObservableObject {
         guard let index = projects.firstIndex(where: { $0.id == project.id }) else { return }
         projects[index] = project
         indexUpdate(project: project)
+        reevaluateAllSessions()
         persist(.immediate)
     }
     
@@ -341,11 +384,15 @@ final class LocalDataStore: ObservableObject {
         }
         projects.removeAll { $0.id == project.id }
         indexRemove(projectId: project.id)
+        for index in learnedCorrections.indices where learnedCorrections[index].projectId == project.id {
+            learnedCorrections[index].projectId = nil
+        }
         // Clear project assignments and update session indices
         for index in sessions.indices where sessions[index].projectId == project.id {
             sessions[index].projectId = nil
             indexUpdate(session: sessions[index])
         }
+        reevaluateAllSessions()
         persist(.immediate)
     }
     
@@ -381,7 +428,7 @@ final class LocalDataStore: ObservableObject {
         }
         return sessions
             .filter { session in
-                projectIds.contains { $0 == session.projectId }
+                projectIds.contains { $0 == effectiveProjectId(for: session) }
             }
             .reduce(0) { $0 + $1.duration }
     }
@@ -436,6 +483,41 @@ final class LocalDataStore: ObservableObject {
         return projectById[projectId]?.name ?? "Uncategorized"
     }
 
+    func effectiveProjectId(for session: Session) -> UUID? {
+        if let projectId = session.projectId {
+            return projectId
+        }
+        if let inferredProjectId = session.inferredProjectId {
+            return inferredProjectId
+        }
+        if let activityId = session.activityId {
+            return activityById[activityId]?.projectId
+        }
+        return nil
+    }
+
+    func effectiveProjectName(for session: Session) -> String {
+        projectName(for: effectiveProjectId(for: session))
+    }
+
+    func inferredActivityName(for session: Session) -> String? {
+        guard let activityId = session.activityId else { return nil }
+        return activityById[activityId]?.name
+    }
+
+    func inferenceReasons(for session: Session) -> [InferenceReason] {
+        session.inferenceReasons.sorted { $0.confidence > $1.confidence }
+    }
+
+    func isBillable(session: Session) -> Bool {
+        if let activityId = session.activityId,
+           let activity = activityById[activityId] {
+            return activity.isBillable
+        }
+        guard let projectId = effectiveProjectId(for: session) else { return false }
+        return projectById[projectId]?.isBillable ?? false
+    }
+
     func addRule(name: String, appNamePattern: String?, categoryId: UUID?, priority: Int = 10, markAsPrivate: Bool = false) {
         let rule = Rule(
             id: UUID(),
@@ -486,10 +568,12 @@ final class LocalDataStore: ObservableObject {
         sessions.append(session)
         sessions.sort { $0.startTime < $1.startTime }
         indexAdd(session: session)
+        reevaluateSessions(sessionIds: [session.id])
         persist(.immediate)
     }
 
     func addContextEvent(_ event: ContextEvent) {
+        guard isRealtimeCaptureEnabled else { return }
         contextEvents.append(event)
         contextEvents.sort { $0.timestamp < $1.timestamp }
         if contextEvents.count > maxContextEvents {
@@ -502,6 +586,7 @@ final class LocalDataStore: ObservableObject {
     }
 
     func addRawEvent(_ event: RawEvent) {
+        guard isRealtimeCaptureEnabled else { return }
         guard !rawEventHashes.contains(event.metadataHash) else { return }
         rawEvents.append(event)
         rawEvents.sort { $0.timestamp < $1.timestamp }
@@ -512,6 +597,83 @@ final class LocalDataStore: ObservableObject {
         applyContextFusion(to: changed, meetings: [])
         reevaluateSessions(sessionIds: changed)
         persist(.deferred)
+    }
+
+    func addBrowserSession(_ browserSession: BrowserSession) {
+        guard isRealtimeCaptureEnabled else { return }
+        let completedAt = browserSession.endTime ?? Date()
+        let duration = completedAt.timeIntervalSince(browserSession.startTime)
+        guard duration >= 5 else { return }
+
+        let visitRecord = BrowserVisitRecord(
+            id: browserSession.id,
+            browser: browserSession.browser,
+            domain: browserSession.domain,
+            url: browserSession.url,
+            title: URLParser.sanitizeTitle(browserSession.title, maxLength: 160),
+            startTime: browserSession.startTime,
+            endTime: completedAt,
+            sessionId: nil
+        )
+        browserVisitRecords.removeAll { $0.id == visitRecord.id }
+        browserVisitRecords.append(visitRecord)
+        browserVisitRecords.sort { $0.startTime < $1.startTime }
+
+        let title = URLParser.sanitizeTitle(browserSession.title, maxLength: 160)
+        let metadata = [
+            "browser",
+            browserSession.browser,
+            browserSession.domain,
+            browserSession.url,
+            String(Int(browserSession.startTime.timeIntervalSince1970)),
+            String(Int(completedAt.timeIntervalSince1970))
+        ].joined(separator: "|")
+
+        let rawEvent = RawEvent(
+            id: UUID(),
+            timestamp: browserSession.startTime,
+            duration: duration,
+            bundleId: "browser.\(browserSession.browser.lowercased())",
+            appName: browserSession.domain,
+            windowTitle: title,
+            source: .browser,
+            metadataHash: metadata,
+            importedAt: completedAt
+        )
+
+        addRawEvent(rawEvent)
+    }
+
+    func addCallSession(
+        from call: DetectedCall,
+        projectId: UUID?,
+        categoryId: UUID?,
+        note: String?
+    ) {
+        guard isRealtimeCaptureEnabled else { return }
+        let meetingsCategoryId = categoryId ?? addCategoryIfNeeded(name: "Meetings", color: AppTheme.Colors.primary)
+        let session = Session(
+            id: UUID(),
+            startTime: call.startTime,
+            endTime: call.endTime ?? Date(),
+            sourceApp: call.app.displayName,
+            source: .call,
+            bundleId: call.app.bundleIdentifier,
+            lastWindowTitle: call.title ?? "Video Call",
+            windowTitleSamples: [call.title ?? "Video Call"],
+            documentPathSamples: [],
+            repoRootSamples: [],
+            gitBranchSamples: [],
+            overlappingMeetingIds: [],
+            rawEventIds: [],
+            projectId: projectId,
+            categoryId: meetingsCategoryId,
+            tagIds: [],
+            note: note?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
+            isPrivate: false,
+            isIdle: false
+        )
+        addSession(session)
     }
 
     func isExcluded(appName: String) -> Bool {
@@ -663,6 +825,12 @@ final class LocalDataStore: ObservableObject {
         persist(.immediate)
     }
 
+    func browserHistory(from startDate: Date, to endDate: Date) -> [BrowserVisitRecord] {
+        browserVisitRecords
+            .filter { $0.startTime < endDate && $0.endTime > startDate }
+            .sorted { $0.startTime > $1.startTime }
+    }
+
     func categoryName(for id: UUID?) -> String {
         guard let id else { return "Uncategorized" }
         return categoryById[id]?.name ?? "Uncategorized"
@@ -678,6 +846,9 @@ final class LocalDataStore: ObservableObject {
     }
 
     func performIncrementalImport() async throws {
+        guard isRealtimeCaptureEnabled else {
+            return
+        }
         if isImporting {
             return
         }
@@ -766,6 +937,26 @@ final class LocalDataStore: ObservableObject {
     func updateSessionActivity(sessionId: UUID, activityId: UUID?) {
         guard let index = sessions.firstIndex(where: { $0.id == sessionId }) else { return }
         sessions[index].activityId = activityId
+        if sessions[index].projectId == nil,
+           let activityId,
+           let learnedProjectId = activityById[activityId]?.projectId {
+            sessions[index].projectId = learnedProjectId
+        }
+        learnFromManualCorrection(session: sessions[index], categoryId: sessions[index].categoryId)
+        indexUpdate(session: sessions[index])
+        persist(.immediate)
+    }
+
+    func updateSessionProject(sessionId: UUID, projectId: UUID?) {
+        guard let index = sessions.firstIndex(where: { $0.id == sessionId }) else { return }
+        sessions[index].projectId = projectId
+        if let projectId,
+           let activityId = sessions[index].activityId,
+           let activityProjectId = activityById[activityId]?.projectId,
+           activityProjectId != projectId {
+            sessions[index].activityId = nil
+        }
+        learnFromManualCorrection(session: sessions[index], categoryId: sessions[index].categoryId)
         indexUpdate(session: sessions[index])
         persist(.immediate)
     }
@@ -780,6 +971,7 @@ final class LocalDataStore: ObservableObject {
     func updateSessionCategory(sessionId: UUID, categoryId: UUID?) {
         guard let index = sessions.firstIndex(where: { $0.id == sessionId }) else { return }
         sessions[index].categoryId = categoryId
+        learnFromManualCorrection(session: sessions[index], categoryId: categoryId)
         indexUpdate(session: sessions[index])
         persist(.immediate)
     }
@@ -803,7 +995,7 @@ final class LocalDataStore: ObservableObject {
                 duration: session.duration,
                 categoryId: session.categoryId,
                 isIdle: session.isIdle,
-                source: session.isIdle ? .idle : .appUsage
+                source: session.isIdle ? .idle : session.source
             )
         }
     }
@@ -818,6 +1010,7 @@ final class LocalDataStore: ObservableObject {
 
     private func fetchMeetingContexts(for sessionIds: Set<UUID>) async -> [MeetingContext] {
         guard !sessionIds.isEmpty else { return [] }
+        guard preferences.calendarIntegrationEnabled else { return [] }
         guard CalendarService.shared.hasAccess else { return [] }
         let selected = sessions.filter { sessionIds.contains($0.id) }
         guard let minStart = selected.map(\.startTime).min(),
@@ -865,6 +1058,10 @@ final class LocalDataStore: ObservableObject {
         for index in sessions.indices where sessionIds.contains(sessions[index].id) {
             if sessions[index].isIdle {
                 sessions[index].categoryId = nil
+                sessions[index].inferredProjectId = nil
+                sessions[index].activityId = nil
+                sessions[index].inferenceConfidence = 0
+                sessions[index].inferenceReasons = []
                 removeRuleMatch(for: sessions[index].id)
                 updatedSessionIds.insert(sessions[index].id)
                 continue
@@ -881,6 +1078,42 @@ final class LocalDataStore: ObservableObject {
                let inferred = ContextFusionService.shared.suggestAutomaticCategoryName(for: sessions[index]) {
                 let categoryId = addCategoryIfNeeded(name: inferred, color: AppTheme.Colors.primary)
                 sessions[index].categoryId = categoryId
+            }
+
+            let browserProjectHint: String?
+            if sessions[index].source == .browser {
+                browserProjectHint = BrowserExtensionHost.shared.suggestProject(
+                    for: sessions[index].sourceApp,
+                    title: sessions[index].lastWindowTitle ?? sessions[index].windowTitleSamples.joined(separator: " ")
+                )
+            } else {
+                browserProjectHint = nil
+            }
+            let inference = ContextFusionService.shared.suggestWorkAssignment(
+                for: sessions[index],
+                projects: projects,
+                clients: clients,
+                activities: activities,
+                priorSessions: sessions,
+                learnedCorrections: learnedCorrections,
+                browserProjectHint: browserProjectHint
+            )
+            if let inferredProjectId = inference.projectId {
+                sessions[index].inferredProjectId = inferredProjectId
+            } else if let existingInferredProjectId = sessions[index].inferredProjectId,
+                      projectById[existingInferredProjectId] == nil {
+                sessions[index].inferredProjectId = nil
+            }
+            sessions[index].inferenceConfidence = max(sessions[index].inferenceConfidence, inference.confidence)
+            sessions[index].inferenceReasons = inference.reasons
+            if sessions[index].categoryId == nil,
+               let inferredCategoryId = inference.categoryId {
+                sessions[index].categoryId = inferredCategoryId
+            }
+            if sessions[index].activityId == nil,
+               let inferredActivityId = inference.activityId,
+               inference.confidence >= 0.68 {
+                sessions[index].activityId = inferredActivityId
             }
 
             upsertRuleMatch(explicitRuleMatch, for: sessions[index].id)
@@ -906,11 +1139,78 @@ final class LocalDataStore: ObservableObject {
         }
     }
 
+    private func learnFromManualCorrection(session: Session, categoryId: UUID?) {
+        let fingerprint = ContextFusionService.shared.fingerprint(for: session)
+        guard !fingerprint.titleTokens.isEmpty ||
+                !fingerprint.repoNames.isEmpty ||
+                !fingerprint.ticketIds.isEmpty ||
+                !fingerprint.fileNames.isEmpty ||
+                session.bundleId != nil ||
+                !session.sourceApp.isEmpty else {
+            return
+        }
+        guard session.projectId != nil || session.activityId != nil || categoryId != nil else {
+            return
+        }
+
+        let now = Date()
+        if let existingIndex = learnedCorrections.firstIndex(where: {
+            $0.source == session.source &&
+            $0.sourceApp.caseInsensitiveCompare(session.sourceApp) == .orderedSame &&
+            $0.bundleId == session.bundleId &&
+            $0.projectId == session.projectId &&
+            $0.activityId == session.activityId &&
+            $0.categoryId == categoryId &&
+            Set($0.titleTokens) == Set(fingerprint.titleTokens) &&
+            Set($0.repoNames) == Set(fingerprint.repoNames) &&
+            Set($0.repoRoots) == Set(fingerprint.repoRoots) &&
+            Set($0.ticketIds) == Set(fingerprint.ticketIds) &&
+            Set($0.fileNames) == Set(fingerprint.fileNames) &&
+            Set($0.branchHints) == Set(fingerprint.branchHints) &&
+            Set($0.gitBranches) == Set(fingerprint.gitBranches)
+        }) {
+            learnedCorrections[existingIndex].lastUsedAt = now
+            learnedCorrections[existingIndex].usageCount += 1
+        } else {
+            learnedCorrections.append(
+                LearnedCorrection(
+                    source: session.source,
+                    sourceApp: session.sourceApp,
+                    bundleId: session.bundleId,
+                    titleTokens: fingerprint.titleTokens,
+                    repoNames: fingerprint.repoNames,
+                    repoRoots: fingerprint.repoRoots,
+                    ticketIds: fingerprint.ticketIds,
+                    fileNames: fingerprint.fileNames,
+                    branchHints: fingerprint.branchHints,
+                    gitBranches: fingerprint.gitBranches,
+                    projectId: session.projectId,
+                    activityId: session.activityId,
+                    categoryId: categoryId,
+                    createdAt: now,
+                    lastUsedAt: now,
+                    usageCount: 1
+                )
+            )
+        }
+
+        learnedCorrections.sort { lhs, rhs in
+            if lhs.usageCount == rhs.usageCount {
+                return lhs.lastUsedAt > rhs.lastUsedAt
+            }
+            return lhs.usageCount > rhs.usageCount
+        }
+        if learnedCorrections.count > maxLearnedCorrections {
+            learnedCorrections = Array(learnedCorrections.prefix(maxLearnedCorrections))
+        }
+    }
+
     // MARK: - Client Management
 
     func addClient(_ client: Client) {
         clients.append(client)
         clientById[client.id] = client
+        reevaluateAllSessions()
         persist(.immediate)
     }
 
@@ -918,6 +1218,7 @@ final class LocalDataStore: ObservableObject {
         guard let index = clients.firstIndex(where: { $0.id == client.id }) else { return }
         clients[index] = client
         clientById[client.id] = client
+        reevaluateAllSessions()
         persist(.immediate)
     }
 
@@ -928,6 +1229,7 @@ final class LocalDataStore: ObservableObject {
             projects[index].clientId = nil
             indexUpdate(project: projects[index])
         }
+        reevaluateAllSessions()
         persist(.immediate)
     }
 
@@ -941,6 +1243,7 @@ final class LocalDataStore: ObservableObject {
     func addActivity(_ activity: Activity) {
         activities.append(activity)
         activityById[activity.id] = activity
+        reevaluateAllSessions()
         persist(.immediate)
     }
 
@@ -948,16 +1251,21 @@ final class LocalDataStore: ObservableObject {
         guard let index = activities.firstIndex(where: { $0.id == activity.id }) else { return }
         activities[index] = activity
         activityById[activity.id] = activity
+        reevaluateAllSessions()
         persist(.immediate)
     }
 
     func deleteActivity(_ activity: Activity) {
         activities.removeAll { $0.id == activity.id }
         activityById.removeValue(forKey: activity.id)
+        for index in learnedCorrections.indices where learnedCorrections[index].activityId == activity.id {
+            learnedCorrections[index].activityId = nil
+        }
         for index in sessions.indices where sessions[index].activityId == activity.id {
             sessions[index].activityId = nil
             indexUpdate(session: sessions[index])
         }
+        reevaluateAllSessions()
         persist(.immediate)
     }
 
@@ -1078,6 +1386,8 @@ final class LocalDataStore: ObservableObject {
             tags: tags,
             ruleMatches: ruleMatches,
             contextEvents: contextEvents,
+            browserVisitRecords: browserVisitRecords,
+            learnedCorrections: learnedCorrections,
             clients: clients,
             activities: activities,
             manualTimers: manualTimers,

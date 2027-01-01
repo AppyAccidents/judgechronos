@@ -55,7 +55,6 @@ struct GetDailySummaryIntent: AppIntent {
         let today = Calendar.current.startOfDay(for: Date())
         let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: today)!
         
-        let events = store.rawEvents // Note: Logic gap. Store has `rawEvents`. We need `ActivityEvents` (processed).
         // Since we don't have the ViewModel here, we must rely on what's in Store.
         // Store.sessions? Store.rawEvents?
         // Let's assume Store.sessions is the source of truth for "Activity".

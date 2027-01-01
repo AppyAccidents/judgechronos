@@ -133,8 +133,7 @@ final class KnowledgeCReader {
 
                 let start = Self.macAbsoluteToDate(startVal)
                 let end = Self.macAbsoluteToDate(endVal)
-                let metadata = "\(Int(start.timeIntervalSince1970))|\(Int(end.timeIntervalSince1970))|\(appName)"
-                let hash = String(metadata.hashValue)
+                let metadata = "kc|\(Int(start.timeIntervalSince1970))|\(Int(end.timeIntervalSince1970))|\(appName)"
 
                 events.append(
                     RawEvent(
@@ -145,7 +144,7 @@ final class KnowledgeCReader {
                         appName: appName,
                         windowTitle: nil,
                         source: .appUsage,
-                        metadataHash: hash,
+                        metadataHash: metadata,
                         importedAt: importedAt
                     )
                 )

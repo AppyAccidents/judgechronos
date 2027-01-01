@@ -14,6 +14,8 @@ struct Judge_ChronosApp: App {
         _dataStore = StateObject(wrappedValue: store)
         _viewModel = StateObject(wrappedValue: ActivityViewModel(dataStore: store))
 
+        store.applyUITestingLaunchFlags(UITestingConfiguration.current)
+
         Task {
             if store.preferences.reviewReminderEnabled {
                 await NotificationManager.scheduleDailyReview(time: Self.dateForTime(store.preferences.reviewReminderTime))
@@ -30,12 +32,30 @@ struct Judge_ChronosApp: App {
                 .environmentObject(dataStore)
                 .environmentObject(viewModel)
                 .appThemeRoot()
+                .toastOverlay()
         }
         .commands {
             CommandGroup(replacing: .appInfo) {
                 Button("About Judge Chronos") {
                     openAboutWindow()
                 }
+            }
+            // Go menu — sidebar navigation shortcuts. Each item is bound to
+            // ⌘<digit> so users can jump between screens without the mouse.
+            CommandMenu("Go") {
+                ForEach(SidebarItem.allCases) { item in
+                    if let key = item.shortcutKey, let keyChar = key.first {
+                        Button(item.label) {
+                            NavigationCenter.shared.request(item.rawValue)
+                        }
+                        .keyboardShortcut(KeyEquivalent(keyChar), modifiers: .command)
+                    }
+                }
+                Divider()
+                Button("Quick Open…") {
+                    NavigationCenter.shared.openPalette()
+                }
+                .keyboardShortcut("k", modifiers: .command)
             }
         }
         MenuBarExtra("Judge Chronos", systemImage: "hourglass") {

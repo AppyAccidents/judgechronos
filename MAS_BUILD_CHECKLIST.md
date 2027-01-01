@@ -1,132 +1,55 @@
-# Judge Chronos MAS Build & Submission Checklist
+# Judge Chronos MAS Build Checklist
 
-## Pre-Submission Status
+This checklist is the operational handoff for producing and validating the Mac App Store build.
 
-| Item | Status |
-|------|--------|
-| App Record Created | ✅ |
-| Bundle ID Configured | ✅ `berkerceylan.Judge-Chronos-MAS` |
-| In-App Purchases Created | ✅ (3 tips) |
-| IAP Localizations | ✅ |
-| App Version Created | ✅ 0.1.0 |
-| Build Archived | ✅ Build 4 |
-| Build Uploaded | ⚠️ Use Xcode Organizer |
-| Screenshots | ⬜ Required before submission |
-| App Review Info | ⬜ Required before submission |
-| Build Attached to Version | ⬜ After upload |
-| Submitted for Review | ⬜ Final step |
+## Build Targets
 
-## Upload Build (Current Step)
+- `Judge Chronos`
+  Direct distribution build with historical KnowledgeC import when the user grants the required access.
+- `Judge Chronos MAS`
+  Sandboxed Mac App Store build that relies on foreground app tracking, optional Accessibility window titles, optional Calendar overlays, and optional browser extensions.
 
-Due to an asc CLI compatibility issue with macOS PKG files, use one of these methods:
+## Preflight
 
-### Method 1: Xcode Organizer (Recommended)
+- Confirm `Judge Chronos MAS` builds successfully with:
+  `xcodebuild -project 'Judge Chronos/Judge Chronos.xcodeproj' -scheme 'Judge Chronos MAS' -destination 'platform=macOS' build`
+- Confirm `Judge Chronos` tests pass with:
+  `xcodebuild -project 'Judge Chronos/Judge Chronos.xcodeproj' -scheme 'Judge Chronos' -destination 'platform=macOS' test`
+- Verify `Judge Chronos/Judge Chronos/PrivacyInfo.xcprivacy` is bundled into the app.
+- Verify App Sandbox remains enabled for the MAS target.
+- Verify the MAS entitlements only include what the sandboxed build actually uses.
+- Verify the browser bridge binds to localhost only and works when browser tracking is enabled.
+- Verify onboarding and Settings both expose:
+  - activity recording consent
+  - browser tracking enablement
+  - post-call logging prompt enablement
 
-1. Open `Judge Chronos/Judge Chronos.xcodeproj` in Xcode
-2. Window → Organizer
-3. Select "Judge Chronos MAS" archive (Version 0.1.0, Build 4)
-4. Click "Distribute App" → "App Store Connect" → "Upload"
-5. Complete the upload process
+## Functional Checks
 
-### Method 2: Transporter App
+- Launch the MAS app on a clean user account or simulator-like environment.
+- Confirm the app does not start ingesting activity until recording consent is granted.
+- Confirm foreground app activity appears in the timeline after consent.
+- Confirm browser activity appears in the Browser view and persists into the timeline/reporting pipeline.
+- Confirm disabling browser tracking stops the loopback bridge.
+- Confirm accepted post-call prompts create normal sessions and appear in reports.
+- Confirm report export labels say `CSV (Excel-compatible)` rather than `XLSX`.
+- Confirm Private Mode pauses real-time capture surfaces.
 
-1. Install Transporter from Mac App Store
-2. Drag `/tmp/JudgeChronosMASExport/Judge Chronos MAS.pkg` into Transporter
-3. Click Deliver
+## Submission Assets
 
-## Post-Upload Steps
+- Screenshots reflect the MAS-safe feature set only.
+- Marketing copy does not mention KnowledgeC, Full Disk Access, or unsupported historical import for the MAS build.
+- Metadata emphasizes:
+  - local-only storage
+  - optional permissions
+  - open-source and privacy-first positioning
+  - optional tip IAPs with no feature unlock
+- Review notes are copied from `APP_STORE_REVIEW_NOTES.md`.
 
-### 1. Verify Build Processing
+## Release Validation
 
-```bash
-asc builds list --app 6759955103 --output table
-```
-
-Wait for status = VALID
-
-### 2. Attach Build to Version
-
-```bash
-# Note: First get the new build ID from the list above
-asc versions attach-build \
-  --version-id 9fdf47e6-ba64-4944-86fe-029a381fe11b \
-  --build <NEW_BUILD_ID>
-```
-
-### 3. Complete Metadata in App Store Connect
-
-Visit https://appstoreconnect.apple.com/apps/6759955103/appstore/macos/version/deliverable
-
-Required fields:
-- [ ] Screenshots (at least 1 for Mac)
-- [ ] App Preview (optional but recommended)
-- [ ] Promotional Text
-- [ ] Description
-- [ ] Support URL
-- [ ] Marketing URL (optional)
-- [ ] Privacy Policy URL
-- [ ] Copyright
-- [ ] Contact Information
-
-### 4. App Review Information
-
-**Sign-in required:** No
-
-**Review notes:**
-```
-Judge Chronos MAS tracks productivity context locally on-device using frontmost app changes, optional window title tracking (Accessibility permission), and optional meeting overlays (Calendar permission).
-
-The app does not require Full Disk Access in the Mac App Store build.
-
-In-App Purchases (tip.small, tip.medium, tip.large) are optional consumable tips that do not unlock features.
-
-All data remains local on the user's device. No cloud sync or accounts required.
-```
-
-**Attachment:** None required
-
-### 5. Submit for Review
-
-```bash
-asc submit create --app 6759955103 --version 0.1.0 --platform MAC_OS --confirm
-```
-
-Or use App Store Connect web interface.
-
-## Build Details
-
-| Property | Value |
-|----------|-------|
-| App ID | 6759955103 |
-| Bundle ID | berkerceylan.Judge-Chronos-MAS |
-| Version | 0.1.0 |
-| Build | 4 |
-| Platform | macOS |
-| Minimum OS | macOS 26.0 |
-| Architecture | Universal (arm64 + x86_64) |
-| Sandbox | Enabled |
-| Entitlements | Calendar |
-
-## In-App Purchases
-
-| Product ID | Name | Type | Status |
-|------------|------|------|--------|
-| tip.small | Small Tip | Consumable | READY_TO_SUBMIT |
-| tip.medium | Medium Tip | Consumable | READY_TO_SUBMIT |
-| tip.large | Large Tip | Consumable | READY_TO_SUBMIT |
-
-## Useful Commands
-
-```bash
-# Check build status
-asc builds list --app 6759955103 --output table
-
-# Check version status  
-asc versions list --app 6759955103 --output table
-
-# Check IAP status
-asc iap list --app 6759955103 --output table
-
-# View app details
-asc apps get --id 6759955103
-```
+- Archive `Judge Chronos MAS` in Release configuration.
+- Validate the signed app and exported archive from Xcode Organizer.
+- Confirm StoreKit tip products load correctly in the sandbox.
+- Confirm build number, version, and bundle identifier match App Store Connect.
+- Submit the app and optional tip IAPs in the same review cycle when needed.

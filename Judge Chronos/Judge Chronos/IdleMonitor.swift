@@ -1,7 +1,8 @@
-import Foundation
-import CoreGraphics
 import AppKit
+import CoreGraphics
+import Foundation
 
+@MainActor
 class IdleMonitor: ObservableObject {
     static let shared = IdleMonitor()
     
@@ -16,9 +17,12 @@ class IdleMonitor: ObservableObject {
     
     func startMonitoring(dataStore: LocalDataStore) {
         stopMonitoring()
+        guard dataStore.isRealtimeCaptureEnabled else { return }
         
         timer = Timer.scheduledTimer(withTimeInterval: pollInterval, repeats: true) { [weak self] _ in
-            self?.checkIdleState(dataStore: dataStore)
+            Task { @MainActor [weak self] in
+                self?.checkIdleState(dataStore: dataStore)
+            }
         }
     }
     
@@ -28,6 +32,11 @@ class IdleMonitor: ObservableObject {
     }
     
     private func checkIdleState(dataStore: LocalDataStore) {
+        guard dataStore.isRealtimeCaptureEnabled else {
+            isIdle = false
+            idleStartTime = nil
+            return
+        }
         let timeSinceInput = TimeInterval(
             CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .null)
         )

@@ -47,6 +47,15 @@ final class ActivityViewModel: ObservableObject {
     func loadEvents() async {
         isLoading = true
         defer { isLoading = false }
+        if !dataStore.preferences.hasConsentedToActivityRecording {
+            await MainActor.run {
+                events = []
+                errorMessage = "Activity recording is disabled until you grant consent in onboarding or Settings."
+                showingOnboarding = true
+                lastRefresh = Date()
+            }
+            return
+        }
         if dataStore.preferences.privateModeEnabled {
             await MainActor.run {
                 events = []

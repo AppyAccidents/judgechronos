@@ -52,7 +52,22 @@ struct EventDetailView: View {
             }
             
             Divider()
-            
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("PROJECT")
+                    .font(.caption)
+                    .fontWeight(.bold)
+                    .foregroundColor(.secondary)
+
+                Picker("", selection: bindingForProject) {
+                    Text("Auto").tag(UUID?.none)
+                    ForEach(dataStore.projects.filter { !$0.archived }) { project in
+                        Text(project.name).tag(Optional(project.id))
+                    }
+                }
+                .labelsHidden()
+            }
+
             // Category Picker
             VStack(alignment: .leading, spacing: 4) {
                  Text("CATEGORY")
@@ -78,7 +93,7 @@ struct EventDetailView: View {
 
                 Picker("", selection: bindingForActivity) {
                     Text("No Activity").tag(UUID?.none)
-                    ForEach(dataStore.activities) { activity in
+                    ForEach(availableActivities) { activity in
                         Text(activity.name).tag(Optional(activity.id))
                     }
                 }
@@ -89,6 +104,24 @@ struct EventDetailView: View {
             Toggle("Mark as Break", isOn: bindingForBreak)
                 .font(.caption)
 
+            if let index = dataStore.sessions.firstIndex(where: { $0.id == event.id }) {
+                let reasons = dataStore.inferenceReasons(for: dataStore.sessions[index])
+                if !reasons.isEmpty {
+                    Divider()
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("WHY THIS WAS INFERRED")
+                            .font(.caption)
+                            .fontWeight(.bold)
+                            .foregroundColor(.secondary)
+                        ForEach(reasons) { reason in
+                            Text("• \(reason.summary)")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                }
+            }
+
             // Timestamp
             Text("\(Formatting.formatTime(event.startTime)) - \(Formatting.formatTime(event.endTime))")
                 .font(.caption2)
@@ -98,7 +131,27 @@ struct EventDetailView: View {
         .padding()
         .frame(width: 300)
     }
-    
+
+    private var availableActivities: [Activity] {
+        guard let index = dataStore.sessions.firstIndex(where: { $0.id == event.id }) else {
+            return dataStore.activities
+        }
+        let session = dataStore.sessions[index]
+        return dataStore.activitiesForProject(dataStore.effectiveProjectId(for: session))
+    }
+
+    private var bindingForProject: Binding<UUID?> {
+        Binding(
+            get: {
+                guard let index = dataStore.sessions.firstIndex(where: { $0.id == event.id }) else { return nil }
+                return dataStore.sessions[index].projectId
+            },
+            set: { newValue in
+                dataStore.updateSessionProject(sessionId: event.id, projectId: newValue)
+            }
+        )
+    }
+
     private var bindingForCategory: Binding<UUID?> {
         Binding(
             get: { dataStore.assignmentForEvent(event) },

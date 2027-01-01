@@ -28,4 +28,14 @@ enum DistributionChannel: String {
 struct ActivityCapabilities: Equatable {
     let supportsHistoricalImport: Bool
     let requiresFullDiskAccess: Bool
+    let supportsBrowserTracking: Bool
+    let supportsCallDetection: Bool
+    let supportsWindowTitles: Bool
+
+    var automaticTrackingDescription: String {
+        if requiresFullDiskAccess {
+            return "Historical macOS activity import with optional window titles, browser extensions, and meeting context."
+        }
+        return "Sandbox-safe foreground app, window title, browser extension, and meeting context tracking."
+    }
 }

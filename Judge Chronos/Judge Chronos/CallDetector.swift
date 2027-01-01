@@ -96,6 +96,7 @@ enum CallApp: String, CaseIterable {
 @MainActor
 final class CallDetector: ObservableObject {
     static let shared = CallDetector()
+    private typealias WindowInfo = [[String: Any]]
     
     @Published private(set) var activeCalls: [DetectedCall] = []
     @Published private(set) var isMonitoring = false
@@ -107,6 +108,8 @@ final class CallDetector: ObservableObject {
     private var timer: Timer?
     private let checkInterval: TimeInterval = 2.0 // Check every 2 seconds
     private var previousCallStates: [CallApp: Bool] = [:]
+    private var dismissedCallFingerprints: [String: Date] = [:]
+    private let dismissalRetention: TimeInterval = 4 * 60 * 60
     
     private init() {}
     
@@ -138,8 +141,10 @@ final class CallDetector: ObservableObject {
     
     // MARK: - Call Detection
     private func checkForActiveCalls() {
+        pruneDismissedCalls()
+        let windowList = currentWindowList()
         for app in CallApp.allCases {
-            let isInCall = detectCall(for: app)
+            let isInCall = detectCall(for: app, windowList: windowList)
             let wasInCall = previousCallStates[app] ?? false
             
             if isInCall && !wasInCall {
@@ -148,7 +153,7 @@ final class CallDetector: ObservableObject {
                     app: app,
                     startTime: Date(),
                     endTime: nil,
-                    title: detectCallTitle(for: app),
+                    title: detectCallTitle(for: app, windowList: windowList),
                     participants: nil,
                     isActive: true
                 )
@@ -161,15 +166,17 @@ final class CallDetector: ObservableObject {
                     activeCalls[index].isActive = false
                     activeCalls[index].endTime = Date()
                     lastDetectedCall = activeCalls[index]
+                    let endedCall = activeCalls[index]
                     
-                    print("[CallDetector] Call ended: \(app.displayName), duration: \(activeCalls[index].formattedDuration)")
+                    print("[CallDetector] Call ended: \(app.displayName), duration: \(endedCall.formattedDuration)")
                     
                     // Notify delegate
-                    onCallEnded?(activeCalls[index])
+                    onCallEnded?(endedCall)
                     
                     // Remove after delay
+                    let callId = endedCall.id
                     DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
-                        self?.activeCalls.removeAll { $0.id == self?.activeCalls[index].id }
+                        self?.activeCalls.removeAll { $0.id == callId }
                     }
                 }
             }
@@ -179,54 +186,54 @@ final class CallDetector: ObservableObject {
     }
     
     // MARK: - Detection Methods
-    private func detectCall(for app: CallApp) -> Bool {
+    private func detectCall(for app: CallApp, windowList: WindowInfo) -> Bool {
         switch app {
         case .zoom:
-            return detectZoomCall()
+            return detectZoomCall(in: windowList)
         case .teams:
-            return detectTeamsCall()
+            return detectTeamsCall(in: windowList)
         case .meet:
-            return detectMeetCall()
+            return detectMeetCall(in: windowList)
         case .slack:
-            return detectSlackCall()
+            return detectSlackCall(in: windowList)
         case .webex:
-            return detectWebexCall()
+            return detectWebexCall(in: windowList)
         case .facetime:
-            return detectFaceTimeCall()
+            return detectFaceTimeCall(in: windowList)
         }
     }
     
-    private func detectZoomCall() -> Bool {
+    private func detectZoomCall(in windowList: WindowInfo) -> Bool {
         // Check for Zoom process
         guard isAppRunning(bundleId: CallApp.zoom.bundleIdentifier) else { return false }
         
         // Check window titles
-        return checkWindowTitles(for: CallApp.zoom)
+        return checkWindowTitles(for: CallApp.zoom, in: windowList)
     }
     
-    private func detectTeamsCall() -> Bool {
+    private func detectTeamsCall(in windowList: WindowInfo) -> Bool {
         guard isAppRunning(bundleId: CallApp.teams.bundleIdentifier) else { return false }
-        return checkWindowTitles(for: CallApp.teams)
+        return checkWindowTitles(for: CallApp.teams, in: windowList)
     }
     
-    private func detectMeetCall() -> Bool {
+    private func detectMeetCall(in windowList: WindowInfo) -> Bool {
         // Google Meet runs in browser - check browser windows
-        return checkBrowserForMeet()
+        return checkBrowserForMeet(in: windowList)
     }
     
-    private func detectSlackCall() -> Bool {
+    private func detectSlackCall(in windowList: WindowInfo) -> Bool {
         guard isAppRunning(bundleId: CallApp.slack.bundleIdentifier) else { return false }
-        return checkWindowTitles(for: CallApp.slack)
+        return checkWindowTitles(for: CallApp.slack, in: windowList)
     }
     
-    private func detectWebexCall() -> Bool {
+    private func detectWebexCall(in windowList: WindowInfo) -> Bool {
         guard isAppRunning(bundleId: CallApp.webex.bundleIdentifier) else { return false }
-        return checkWindowTitles(for: CallApp.webex)
+        return checkWindowTitles(for: CallApp.webex, in: windowList)
     }
     
-    private func detectFaceTimeCall() -> Bool {
+    private func detectFaceTimeCall(in windowList: WindowInfo) -> Bool {
         guard isAppRunning(bundleId: CallApp.facetime.bundleIdentifier) else { return false }
-        return checkWindowTitles(for: CallApp.facetime)
+        return checkWindowTitles(for: CallApp.facetime, in: windowList)
     }
     
     // MARK: - Helper Methods
@@ -235,12 +242,7 @@ final class CallDetector: ObservableObject {
         return apps.contains { $0.bundleIdentifier == bundleId }
     }
     
-    private func checkWindowTitles(for app: CallApp) -> Bool {
-        // Get all windows
-        guard let windowList = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] else {
-            return false
-        }
-        
+    private func checkWindowTitles(for app: CallApp, in windowList: WindowInfo) -> Bool {
         for window in windowList {
             guard let ownerName = window[kCGWindowOwnerName as String] as? String,
                   let windowName = window[kCGWindowName as String] as? String else {
@@ -249,7 +251,6 @@ final class CallDetector: ObservableObject {
             
             // Check if window belongs to the app
             let appNameLower = ownerName.lowercased()
-            let windowNameLower = windowName.lowercased()
             
             // Match app name
             let matchesApp: Bool
@@ -271,7 +272,7 @@ final class CallDetector: ObservableObject {
             if matchesApp {
                 // Check window title patterns
                 for pattern in app.callWindowPatterns {
-                    if windowNameLower.contains(pattern) {
+                    if windowName.lowercased().contains(pattern) {
                         return true
                     }
                 }
@@ -281,15 +282,16 @@ final class CallDetector: ObservableObject {
         return false
     }
     
-    private func checkBrowserForMeet() -> Bool {
-        // Check browser extensions via BrowserExtensionHost
-        // For now, rely on window title check
-        guard let windowList = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] else {
-            return false
-        }
-        
+    private func checkBrowserForMeet(in windowList: WindowInfo) -> Bool {
         for window in windowList {
-            guard let windowName = window[kCGWindowName as String] as? String else { continue }
+            guard let ownerName = window[kCGWindowOwnerName as String] as? String,
+                  let windowName = window[kCGWindowName as String] as? String else { continue }
+            let owner = ownerName.lowercased()
+            let isBrowserWindow = owner.contains("chrome") ||
+                owner.contains("safari") ||
+                owner.contains("firefox") ||
+                owner.contains("arc")
+            guard isBrowserWindow else { continue }
             let windowNameLower = windowName.lowercased()
             
             if windowNameLower.contains("meet.google.com") ||
@@ -301,12 +303,7 @@ final class CallDetector: ObservableObject {
         return false
     }
     
-    private func detectCallTitle(for app: CallApp) -> String? {
-        // Try to extract meeting title from window
-        guard let windowList = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] else {
-            return nil
-        }
-        
+    private func detectCallTitle(for app: CallApp, windowList: WindowInfo) -> String? {
         for window in windowList {
             guard let ownerName = window[kCGWindowOwnerName as String] as? String,
                   let windowName = window[kCGWindowName as String] as? String else {
@@ -314,7 +311,6 @@ final class CallDetector: ObservableObject {
             }
             
             let appNameLower = ownerName.lowercased()
-            let windowNameLower = windowName.lowercased()
             
             switch app {
             case .zoom:
@@ -336,6 +332,10 @@ final class CallDetector: ObservableObject {
         
         return nil
     }
+
+    private func currentWindowList() -> WindowInfo {
+        CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? WindowInfo ?? []
+    }
     
     // MARK: - Public Methods
     func markCallAsLogged(_ callId: UUID) {
@@ -345,7 +345,18 @@ final class CallDetector: ObservableObject {
     }
     
     func dismissCall(_ callId: UUID) {
+        if let call = activeCalls.first(where: { $0.id == callId }) {
+            dismissedCallFingerprints[dismissalFingerprint(for: call)] = Date()
+        }
         markCallAsLogged(callId)
+    }
+
+    func wasRecentlyDismissed(_ call: DetectedCall) -> Bool {
+        pruneDismissedCalls()
+        guard let dismissedAt = dismissedCallFingerprints[dismissalFingerprint(for: call)] else {
+            return false
+        }
+        return Date().timeIntervalSince(dismissedAt) < dismissalRetention
     }
     
     func getSuggestedProject(for call: DetectedCall) -> String? {
@@ -365,6 +376,17 @@ final class CallDetector: ObservableObject {
         }
         
         return "Meetings"
+    }
+
+    private func dismissalFingerprint(for call: DetectedCall) -> String {
+        let normalizedTitle = (call.title ?? "").lowercased()
+        let bucketedStart = Int(call.startTime.timeIntervalSince1970 / 60)
+        return "\(call.app.rawValue)|\(normalizedTitle)|\(bucketedStart)"
+    }
+
+    private func pruneDismissedCalls() {
+        let cutoff = Date().addingTimeInterval(-dismissalRetention)
+        dismissedCallFingerprints = dismissedCallFingerprints.filter { $0.value >= cutoff }
     }
 }
 

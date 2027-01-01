@@ -23,15 +23,21 @@ struct ReportBuilderView: View {
     @State private var isGenerating = false
     @State private var showingPreview = false
     @State private var generatedPDF: PDFDocument?
-    @State private var showExportSheet = false
     @State private var exportData: Data?
     @State private var exportFormat: ExportFormat?
     @State private var showingExportSheet = false
-    @State private var recentExports: [RecentExport] = []
+
+    /// Returns a human-readable error string if the invoice template has invalid rates.
+    /// Only runs when the invoice template is selected — other templates don't read these fields.
+    private var invoiceBlockingError: String? {
+        guard selectedTemplate == .invoice else { return nil }
+        let errors = InvoiceDetailsSection.validationErrors(hourlyRate: hourlyRate, taxRate: taxRate)
+        return errors.isEmpty ? nil : errors.joined(separator: " ")
+    }
     
     enum ExportFormat: String, CaseIterable {
         case pdf = "PDF"
-        case csv = "CSV (Excel)"
+        case csv = "CSV (Excel-compatible)"
         case html = "HTML"
         
         var fileExtension: String {
@@ -59,6 +65,7 @@ struct ReportBuilderView: View {
                     .font(.title2)
                 Text("Report Builder")
                     .font(.title2)
+                    .accessibilityIdentifier("report-builder-title")
                 Spacer()
             }
             
@@ -108,21 +115,41 @@ struct ReportBuilderView: View {
                 .padding()
             }
             
+            // Inline validation banner — shown when invoice fields are invalid so the
+            // user understands why Preview/Export are disabled.
+            if let error = invoiceBlockingError {
+                Label(error, systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout)
+                    .foregroundColor(.orange)
+                    .padding(.horizontal)
+                    .accessibilityLabel("Invoice validation error: \(error)")
+            }
+
             // Action Buttons
             HStack(spacing: 12) {
+                if isGenerating {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("Generating…")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+
                 Button("Preview") {
+                    guard invoiceBlockingError == nil else { return }
                     generatePreview()
                 }
-                .disabled(isGenerating)
-                
+                .disabled(isGenerating || invoiceBlockingError != nil)
+                .help(invoiceBlockingError ?? "Generate a PDF preview of the report")
+
                 Spacer()
-                
+
                 Menu("Export") {
                     Button("Export as PDF") {
                         exportFormat = .pdf
                         generateExport()
                     }
-                    Button("Export as CSV") {
+                    Button("Export as CSV (Excel-compatible)") {
                         exportFormat = .csv
                         generateExport()
                     }
@@ -131,8 +158,9 @@ struct ReportBuilderView: View {
                         generateExport()
                     }
                 }
-                .disabled(isGenerating)
+                .disabled(isGenerating || invoiceBlockingError != nil)
                 .buttonStyle(.borderedProminent)
+                .help(invoiceBlockingError ?? "Export the report")
             }
             .padding()
         }
@@ -146,14 +174,19 @@ struct ReportBuilderView: View {
                 ExportSheet(data: data, format: exportFormat ?? .pdf, config: currentConfiguration())
             }
         }
+        .accessibilityIdentifier("report-builder-screen")
     }
     
     // MARK: - Configuration
     private func currentConfiguration() -> ReportConfiguration {
-        ReportConfiguration(
+        let calendar = Calendar.current
+        let normalizedStart = calendar.startOfDay(for: startDate)
+        let normalizedEndDay = calendar.startOfDay(for: endDate)
+        let normalizedEnd = calendar.date(byAdding: .day, value: 1, to: normalizedEndDay) ?? endDate
+        return ReportConfiguration(
             template: selectedTemplate,
-            startDate: startDate,
-            endDate: endDate,
+            startDate: normalizedStart,
+            endDate: normalizedEnd,
             projectIds: Array(selectedProjectIds),
             includeSubprojects: includeSubprojects,
             groupBy: groupBy,
@@ -170,55 +203,41 @@ struct ReportBuilderView: View {
     // MARK: - Actions
     private func generatePreview() {
         isGenerating = true
-        
-        DispatchQueue.global(qos: .userInitiated).async {
+
+        Task { @MainActor in
             let config = currentConfiguration()
-            let pdf = PDFReportGenerator.shared.generateReport(
+            generatedPDF = PDFReportGenerator.shared.generateReport(
                 config: config,
                 dataStore: dataStore
             )
-            
-            DispatchQueue.main.async {
-                generatedPDF = pdf
-                showingPreview = true
-                isGenerating = false
-            }
+            showingPreview = generatedPDF != nil
+            isGenerating = false
         }
     }
     
     private func generateExport() {
         guard let format = exportFormat else { return }
         isGenerating = true
-        
-        DispatchQueue.global(qos: .userInitiated).async {
+
+        Task { @MainActor in
             let config = currentConfiguration()
             var data: Data?
-            
+
             switch format {
             case .pdf:
                 if let pdf = PDFReportGenerator.shared.generateReport(config: config, dataStore: dataStore) {
                     data = pdf.dataRepresentation()
                 }
             case .csv:
-                data = XLSXReportGenerator.shared.generateReport(config: config, dataStore: dataStore)
+                data = DelimitedReportGenerator.shared.generateCSVReport(config: config, dataStore: dataStore)
             case .html:
-                data = XLSXReportGenerator.shared.generateHTMLReport(config: config, dataStore: dataStore)
+                data = DelimitedReportGenerator.shared.generateHTMLReport(config: config, dataStore: dataStore)
             }
-            
-            DispatchQueue.main.async {
-                exportData = data
-                isGenerating = false
-                
-                // Add to recent exports
-                let export = RecentExport(
-                    date: Date(),
-                    template: selectedTemplate,
-                    format: format,
-                    fileName: generateFileName(for: format)
-                )
-                recentExports.insert(export, at: 0)
-                showingExportSheet = true
-            }
+
+            exportData = data
+            isGenerating = false
+
+            showingExportSheet = true
         }
     }
     
@@ -276,39 +295,48 @@ struct DateRangeSection: View {
     
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Date Range")
-                .font(.headline)
-            
+            HStack {
+                Text("Date Range")
+                    .font(.headline)
+                Spacer()
+                // Presets collapsed into a dropdown so they stop competing
+                // visually with the date pickers.
+                Menu("Presets") {
+                    Button("Today") { applyToday() }
+                    Button("This Week") { applyThisWeek() }
+                    Button("This Month") { applyThisMonth() }
+                    Divider()
+                    Button("Last 7 Days") { applyLastDays(7) }
+                    Button("Last 30 Days") { applyLastDays(30) }
+                    Button("Last 90 Days") { applyLastDays(90) }
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+            }
+
             HStack(spacing: 16) {
                 DatePicker("Start", selection: $startDate, displayedComponents: .date)
                 DatePicker("End", selection: $endDate, displayedComponents: .date)
             }
-            
-            // Quick presets
-            HStack(spacing: 8) {
-                PresetButton(title: "Today") {
-                    startDate = Calendar.current.startOfDay(for: Date())
-                    endDate = Date()
-                }
-                PresetButton(title: "This Week") {
-                    startDate = Calendar.current.date(from: Calendar.current.dateComponents([.yearForWeekOfYear, .weekOfYear], from: Date())) ?? Date()
-                    endDate = Date()
-                }
-                PresetButton(title: "This Month") {
-                    let components = Calendar.current.dateComponents([.year, .month], from: Date())
-                    startDate = Calendar.current.date(from: components) ?? Date()
-                    endDate = Date()
-                }
-                PresetButton(title: "Last 7 Days") {
-                    startDate = Calendar.current.date(byAdding: .day, value: -7, to: Date()) ?? Date()
-                    endDate = Date()
-                }
-                PresetButton(title: "Last 30 Days") {
-                    startDate = Calendar.current.date(byAdding: .day, value: -30, to: Date()) ?? Date()
-                    endDate = Date()
-                }
-            }
         }
+    }
+
+    private func applyToday() {
+        startDate = Calendar.current.startOfDay(for: Date())
+        endDate = Date()
+    }
+    private func applyThisWeek() {
+        startDate = Calendar.current.date(from: Calendar.current.dateComponents([.yearForWeekOfYear, .weekOfYear], from: Date())) ?? Date()
+        endDate = Date()
+    }
+    private func applyThisMonth() {
+        let components = Calendar.current.dateComponents([.year, .month], from: Date())
+        startDate = Calendar.current.date(from: components) ?? Date()
+        endDate = Date()
+    }
+    private func applyLastDays(_ days: Int) {
+        startDate = Calendar.current.date(byAdding: .day, value: -days, to: Date()) ?? Date()
+        endDate = Date()
     }
 }
 
@@ -439,32 +467,60 @@ struct InvoiceDetailsSection: View {
     @Binding var taxRate: String
     @Binding var notes: String
     @Binding var showBillableOnly: Bool
-    
+
+    /// Non-negative numeric-or-empty check. Empty is allowed; this lets the user
+    /// clear the field without the form screaming at them mid-edit.
+    private static func isValidRate(_ raw: String) -> Bool {
+        let trimmed = raw.trimmingCharacters(in: .whitespaces)
+        if trimmed.isEmpty { return true }
+        guard let value = Double(trimmed) else { return false }
+        return value >= 0 && value.isFinite
+    }
+
+    private var hourlyRateValid: Bool { Self.isValidRate(hourlyRate) }
+    private var taxRateValid: Bool { Self.isValidRate(taxRate) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Invoice Details")
                 .font(.headline)
-            
+
             TextField("Your Company Name", text: $companyName)
                 .textFieldStyle(.roundedBorder)
-            
+
             TextField("Client Name", text: $clientName)
                 .textFieldStyle(.roundedBorder)
-            
-            HStack {
-                TextField("Hourly Rate", text: $hourlyRate)
-                    .textFieldStyle(.roundedBorder)
-                Text("$")
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    TextField("Hourly Rate", text: $hourlyRate)
+                        .textFieldStyle(.roundedBorder)
+                        .accessibilityLabel("Hourly rate in dollars")
+                    Text("$")
+                }
+                if !hourlyRateValid {
+                    Label("Enter a non-negative number (e.g. 85 or 85.50)", systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundColor(.orange)
+                }
             }
-            
-            HStack {
-                TextField("Tax Rate", text: $taxRate)
-                    .textFieldStyle(.roundedBorder)
-                Text("%")
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    TextField("Tax Rate", text: $taxRate)
+                        .textFieldStyle(.roundedBorder)
+                        .accessibilityLabel("Tax rate percent")
+                    Text("%")
+                }
+                if !taxRateValid {
+                    Label("Enter a non-negative number (e.g. 7.25)", systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundColor(.orange)
+                }
             }
-            
+
             Toggle("Billable projects only", isOn: $showBillableOnly)
-            
+
             TextEditor(text: $notes)
                 .frame(height: 60)
                 .overlay(
@@ -472,6 +528,17 @@ struct InvoiceDetailsSection: View {
                         .stroke(Color.secondary.opacity(0.2))
                 )
         }
+    }
+}
+
+/// Exposes validation helpers to the parent view so the Preview / Export buttons
+/// can short-circuit when the user has entered garbage in the invoice section.
+extension InvoiceDetailsSection {
+    static func validationErrors(hourlyRate: String, taxRate: String) -> [String] {
+        var errors: [String] = []
+        if !isValidRate(hourlyRate) { errors.append("Hourly rate must be a non-negative number.") }
+        if !isValidRate(taxRate) { errors.append("Tax rate must be a non-negative number.") }
+        return errors
     }
 }
 
@@ -485,7 +552,7 @@ struct PreviewSummarySection: View {
             Text("Summary")
                 .font(.headline)
             
-            let sessions = getSessions()
+            let sessions = ReportSessionQuery.sessions(for: config, dataStore: dataStore)
             let totalHours = sessions.reduce(0) { $0 + $1.duration } / 3600
             
             HStack(spacing: 20) {
@@ -493,12 +560,6 @@ struct PreviewSummarySection: View {
                 StatBox(title: "Total Hours", value: String(format: "%.1f", totalHours))
                 StatBox(title: "Projects", value: "\(Set(sessions.compactMap { $0.projectId }).count)")
             }
-        }
-    }
-    
-    private func getSessions() -> [Session] {
-        dataStore.sessions.filter {
-            $0.startTime >= config.startDate && $0.startTime <= config.endDate
         }
     }
 }
@@ -526,20 +587,39 @@ struct StatBox: View {
 struct PDFPreviewSheet: View {
     let pdf: PDFDocument
     @Environment(\.dismiss) private var dismiss
-    
+
     var body: some View {
         VStack(spacing: 0) {
             HStack {
                 Text("Preview")
                     .font(.headline)
                 Spacer()
+                Button(action: { openInPreviewApp() }) {
+                    Label("Open in Preview", systemImage: "arrow.up.forward.app")
+                }
+                .help("Open this PDF in the macOS Preview app for full controls")
                 Button("Close") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
             }
             .padding()
-            
+
             PDFKitView(document: pdf)
         }
-        .frame(width: 800, height: 600)
+        // Min frame keeps it usable on small displays; ideal is larger.
+        // No fixed max — the sheet follows the window so the user can resize.
+        .frame(minWidth: 600, idealWidth: 900, minHeight: 500, idealHeight: 720)
+    }
+
+    private func openInPreviewApp() {
+        guard let data = pdf.dataRepresentation() else { return }
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("judge-chronos-preview-\(UUID().uuidString.prefix(8)).pdf")
+        do {
+            try data.write(to: tempURL)
+            NSWorkspace.shared.open(tempURL)
+        } catch {
+            ToastCenter.shared.error("Could not open preview: \(error.localizedDescription)")
+        }
     }
 }
 
@@ -564,47 +644,103 @@ struct ExportSheet: View {
     let format: ReportBuilderView.ExportFormat
     let config: ReportConfiguration
     @Environment(\.dismiss) private var dismiss
-    
+
+    /// User-editable filename, pre-populated with a template-aware suggestion.
+    @State private var filename: String = ""
+
+    /// Persisted bookmark data of the last directory the user saved into,
+    /// so repeated exports remember the destination instead of defaulting
+    /// to Downloads every time. Uses a security-scoped bookmark so the
+    /// sandboxed save panel can reopen it later.
+    @AppStorage("exportLastDirectoryBookmark") private var lastDirectoryBookmark: Data = Data()
+
     var body: some View {
-        VStack(spacing: 20) {
+        VStack(alignment: .leading, spacing: AppTheme.Spacing.m) {
             Text("Export Report")
                 .font(.title2)
-            
-            Text("Your report is ready to download")
+                .fontWeight(.semibold)
+            Text("Your report is ready to save.")
                 .foregroundColor(.secondary)
-            
-            HStack(spacing: 12) {
-                Button("Cancel") { dismiss() }
-                
-                Button("Save") {
-                    saveFile()
+
+            VStack(alignment: .leading, spacing: AppTheme.Spacing.xs) {
+                Text("Filename")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                HStack(spacing: 4) {
+                    TextField("filename", text: $filename)
+                        .textFieldStyle(.roundedBorder)
+                        .accessibilityLabel("Export filename")
+                    Text(".\(format.fileExtension)")
+                        .foregroundColor(.secondary)
+                        .font(.callout)
                 }
-                .buttonStyle(.borderedProminent)
+            }
+
+            HStack(spacing: AppTheme.Spacing.m) {
+                Button("Cancel") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Spacer()
+                Button("Save") { saveFile() }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(filename.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
-        .padding()
-        .frame(width: 400, height: 200)
+        .padding(AppTheme.Spacing.l)
+        .frame(width: 460)
+        .onAppear {
+            if filename.isEmpty { filename = defaultFileName() }
+        }
     }
-    
+
     private func saveFile() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [format.utType]
-        panel.nameFieldStringValue = generateFileName()
-        
+        let trimmed = filename.trimmingCharacters(in: .whitespaces)
+        panel.nameFieldStringValue = trimmed.isEmpty ? defaultFileName() : trimmed
+
+        if let url = resolveLastDirectory() {
+            panel.directoryURL = url
+        }
+
         panel.begin { result in
             if result == .OK, let url = panel.url {
-                try? data.write(to: url)
+                do {
+                    try data.write(to: url)
+                    rememberDirectory(url.deletingLastPathComponent())
+                    ToastCenter.shared.success("Exported to \(url.lastPathComponent)")
+                } catch {
+                    ToastCenter.shared.error("Export failed: \(error.localizedDescription)")
+                }
             }
             dismiss()
         }
     }
-    
-    private func generateFileName() -> String {
+
+    private func defaultFileName() -> String {
         let dateFormatter = DateFormatter()
         dateFormatter.dateFormat = "yyyy-MM-dd"
         let dateStr = dateFormatter.string(from: Date())
         let templateStr = config.template.rawValue.lowercased().replacingOccurrences(of: " ", with: "_")
-        return "judge_chronos_\(templateStr)_\(dateStr).\(format.fileExtension)"
+        return "judge_chronos_\(templateStr)_\(dateStr)"
+    }
+
+    private func resolveLastDirectory() -> URL? {
+        guard !lastDirectoryBookmark.isEmpty else { return nil }
+        var isStale = false
+        let url = try? URL(
+            resolvingBookmarkData: lastDirectoryBookmark,
+            options: [.withSecurityScope],
+            relativeTo: nil,
+            bookmarkDataIsStale: &isStale
+        )
+        return url
+    }
+
+    private func rememberDirectory(_ url: URL) {
+        if let bookmark = try? url.bookmarkData(options: [.withSecurityScope]) {
+            lastDirectoryBookmark = bookmark
+        }
     }
 }
 
