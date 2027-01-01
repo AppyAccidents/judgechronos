@@ -1,267 +1,186 @@
-// Judge Chronos - Background Script
-// Handles native messaging with the macOS app
+const LOOPBACK_ENDPOINT = 'http://127.0.0.1:8765';
+const TOKEN_KEY = 'judgeChronosBridgeToken';
 
-// Native messaging host name (must match Info.plist)
-const NATIVE_HOST_NAME = 'com.berkerceylan.judgechronos.browser';
+async function getBridgeToken() {
+  const stored = await chrome.storage.local.get(TOKEN_KEY);
+  return stored[TOKEN_KEY] || '';
+}
 
-// Track connection state
-let nativePort = null;
-let reconnectAttempts = 0;
-const MAX_RECONNECT_ATTEMPTS = 5;
-
-// Track active tabs per window
-const activeTabs = new Map();
-
-// Connect to native host
-function connectToNativeHost() {
-  if (nativePort) {
-    console.log('[Judge Chronos] Already connected');
-    return;
+async function sendToHost(message) {
+  const token = await getBridgeToken();
+  if (!token) {
+    throw new Error('Missing bridge token');
   }
-  
-  if (reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
-    console.error('[Judge Chronos] Max reconnection attempts reached');
-    return;
-  }
-  
+
+  const response = await fetch(LOOPBACK_ENDPOINT, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Judge-Chronos-Token': token
+    },
+    body: JSON.stringify(message)
+  });
+
+  return response.ok;
+}
+
+function normalizedDomain(url) {
   try {
-    console.log('[Judge Chronos] Connecting to native host...');
-    nativePort = chrome.runtime.connectNative(NATIVE_HOST_NAME);
-    
-    nativePort.onMessage.addListener((message) => {
-      console.log('[Judge Chronos] Received from host:', message);
-      handleNativeMessage(message);
-    });
-    
-    nativePort.onDisconnect.addListener(() => {
-      const error = chrome.runtime.lastError;
-      if (error) {
-        console.error('[Judge Chronos] Native host disconnected:', error.message);
-      }
-      nativePort = null;
-      reconnectAttempts++;
-      
-      // Try to reconnect after delay
-      if (reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
-        setTimeout(connectToNativeHost, 5000 * reconnectAttempts);
-      }
-    });
-    
-    reconnectAttempts = 0;
-    console.log('[Judge Chronos] Connected to native host');
-    
-    // Send initial heartbeat
-    sendToHost({
-      type: 'CONNECTED',
-      browser: 'chrome',
-      timestamp: new Date().toISOString()
-    });
-    
+    return new URL(url).hostname.replace(/^www\./, '');
   } catch (error) {
-    console.error('[Judge Chronos] Failed to connect:', error);
-    reconnectAttempts++;
+    return null;
   }
 }
 
-// Send message to native host
-function sendToHost(message) {
-  if (!nativePort) {
-    console.log('[Judge Chronos] Not connected, attempting to connect...');
-    connectToNativeHost();
-    return false;
-  }
-  
+async function sendSafe(message) {
   try {
-    nativePort.postMessage(message);
-    return true;
+    return await sendToHost(message);
   } catch (error) {
     console.error('[Judge Chronos] Failed to send message:', error);
-    nativePort = null;
     return false;
   }
 }
 
-// Handle messages from native host
-function handleNativeMessage(message) {
-  switch (message.type) {
-    case 'PING':
-      sendToHost({ type: 'PONG', timestamp: new Date().toISOString() });
-      break;
-      
-    case 'GET_ACTIVE_TAB':
-      chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-        if (tabs[0]) {
-          sendToHost({
-            type: 'ACTIVE_TAB',
-            url: tabs[0].url,
-            title: tabs[0].title
-          });
-        }
-      });
-      break;
-  }
-}
-
-// Handle messages from content scripts
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  console.log('[Judge Chronos] Message from content script:', message.type);
-  
-  // Add tab ID to message
   if (sender.tab) {
     message.tabId = sender.tab.id;
   }
-  
+
   switch (message.type) {
     case 'PAGE_UPDATE':
-      // User is on this page - send to native host
-      sendToHost({
+      sendSafe({
         type: 'URL_ACTIVE',
         browser: 'chrome',
         url: message.url,
         title: message.title,
         domain: message.domain,
         timestamp: message.timestamp,
-        tabId: message.tabId,
+        tabId: String(message.tabId ?? ''),
         windowFocused: message.windowFocused
-      });
-      break;
-      
+      }).then((ok) => sendResponse({ received: ok }));
+      return true;
     case 'PAGE_HIDDEN':
-      // Tab hidden but still open
-      sendToHost({
+      sendSafe({
         type: 'URL_INACTIVE',
         browser: 'chrome',
         url: message.url,
-        timestamp: message.timestamp
-      });
-      break;
-      
+        timestamp: message.timestamp,
+        tabId: String(message.tabId ?? '')
+      }).then((ok) => sendResponse({ received: ok }));
+      return true;
     case 'PAGE_BLUR':
-      // Window lost focus
-      sendToHost({
+      sendSafe({
         type: 'BROWSER_BLUR',
         browser: 'chrome',
         timestamp: message.timestamp
+      }).then((ok) => sendResponse({ received: ok }));
+      return true;
+    case 'HEALTH_CHECK':
+      sendSafe({
+        type: 'CONNECTED',
+        browser: 'chrome',
+        timestamp: new Date().toISOString()
+      }).then((ok) => sendResponse({ received: ok }));
+      return true;
+    case 'CONFIGURE_TOKEN':
+      chrome.storage.local.set({ [TOKEN_KEY]: message.token ?? '' }).then(() => {
+        sendResponse({ saved: true });
       });
+      return true;
+    case 'READ_TOKEN':
+      getBridgeToken().then((token) => sendResponse({ token }));
+      return true;
+    default:
       break;
   }
-  
-  sendResponse({ received: true });
-  return true; // Keep channel open for async
+
+  sendResponse({ received: false });
+  return false;
 });
 
-// Track active tab changes
 chrome.tabs.onActivated.addListener((activeInfo) => {
-  chrome.tabs.get(activeInfo.tabId, (tab) => {
-    if (chrome.runtime.lastError) return;
-    
-    console.log('[Judge Chronos] Tab activated:', tab.url);
-    
-    // Extract domain
-    let domain = tab.url;
-    try {
-      const url = new URL(tab.url);
-      domain = url.hostname.replace(/^www\./, '');
-    } catch (e) {
-      // Invalid URL, skip
-      return;
-    }
-    
-    sendToHost({
+  chrome.tabs.get(activeInfo.tabId, async (tab) => {
+    if (chrome.runtime.lastError || !tab?.url) return;
+    const domain = normalizedDomain(tab.url);
+    if (!domain) return;
+    await sendSafe({
       type: 'URL_ACTIVE',
       browser: 'chrome',
       url: tab.url,
       title: tab.title,
-      domain: domain,
+      domain,
       timestamp: new Date().toISOString(),
-      tabId: activeInfo.tabId,
+      tabId: String(activeInfo.tabId),
       windowFocused: true
     });
   });
 });
 
-// Track tab updates (URL changes)
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
-  if (changeInfo.status === 'complete' && tab.active) {
-    console.log('[Judge Chronos] Tab updated:', tab.url);
-    
-    let domain = tab.url;
-    try {
-      const url = new URL(tab.url);
-      domain = url.hostname.replace(/^www\./, '');
-    } catch (e) {
-      return;
-    }
-    
-    sendToHost({
-      type: 'URL_ACTIVE',
-      browser: 'chrome',
-      url: tab.url,
-      title: tab.title,
-      domain: domain,
-      timestamp: new Date().toISOString(),
-      tabId: tabId,
-      windowFocused: true
-    });
-  }
+  if (changeInfo.status !== 'complete' || !tab.active || !tab.url) return;
+  const domain = normalizedDomain(tab.url);
+  if (!domain) return;
+  sendSafe({
+    type: 'URL_ACTIVE',
+    browser: 'chrome',
+    url: tab.url,
+    title: tab.title,
+    domain,
+    timestamp: new Date().toISOString(),
+    tabId: String(tabId),
+    windowFocused: true
+  });
 });
 
-// Track tab closure
-chrome.tabs.onRemoved.addListener((tabId, removeInfo) => {
-  sendToHost({
+chrome.tabs.onRemoved.addListener((tabId) => {
+  sendSafe({
     type: 'TAB_CLOSED',
     browser: 'chrome',
-    tabId: tabId,
+    tabId: String(tabId),
     timestamp: new Date().toISOString()
   });
 });
 
-// Track window focus
 chrome.windows.onFocusChanged.addListener((windowId) => {
   if (windowId === chrome.windows.WINDOW_ID_NONE) {
-    // All windows lost focus
-    sendToHost({
+    sendSafe({
       type: 'BROWSER_BLUR',
       browser: 'chrome',
       timestamp: new Date().toISOString()
     });
-  } else {
-    // Window gained focus - get active tab
-    chrome.tabs.query({ active: true, windowId: windowId }, (tabs) => {
-      if (tabs[0]) {
-        let domain = tabs[0].url;
-        try {
-          const url = new URL(tabs[0].url);
-          domain = url.hostname.replace(/^www\./, '');
-        } catch (e) {
-          return;
-        }
-        
-        sendToHost({
-          type: 'URL_ACTIVE',
-          browser: 'chrome',
-          url: tabs[0].url,
-          title: tabs[0].title,
-          domain: domain,
-          timestamp: new Date().toISOString(),
-          tabId: tabs[0].id,
-          windowFocused: true
-        });
-      }
-    });
+    return;
   }
+
+  chrome.tabs.query({ active: true, windowId }, (tabs) => {
+    const tab = tabs[0];
+    if (!tab?.url) return;
+    const domain = normalizedDomain(tab.url);
+    if (!domain) return;
+    sendSafe({
+      type: 'URL_ACTIVE',
+      browser: 'chrome',
+      url: tab.url,
+      title: tab.title,
+      domain,
+      timestamp: new Date().toISOString(),
+      tabId: String(tab.id),
+      windowFocused: true
+    });
+  });
 });
 
-// Initialize on startup
 chrome.runtime.onStartup.addListener(() => {
-  console.log('[Judge Chronos] Extension started');
-  connectToNativeHost();
+  sendSafe({
+    type: 'CONNECTED',
+    browser: 'chrome',
+    timestamp: new Date().toISOString()
+  });
 });
 
 chrome.runtime.onInstalled.addListener(() => {
-  console.log('[Judge Chronos] Extension installed');
-  connectToNativeHost();
+  sendSafe({
+    type: 'CONNECTED',
+    browser: 'chrome',
+    timestamp: new Date().toISOString()
+  });
 });
-
-// Initial connection
-connectToNativeHost();

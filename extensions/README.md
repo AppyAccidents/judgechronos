@@ -1,140 +1,79 @@
 # Judge Chronos Browser Extensions
 
-Browser extensions to track website time and send it to the Judge Chronos app.
+Browser extensions for Judge Chronos page tracking.
 
-## Supported Browsers
+Supported browsers:
+- Google Chrome
+- Safari
 
-- Google Chrome (Manifest V3)
-- Safari (Web Extension API)
-- Firefox (coming soon)
+## Architecture
+
+Judge Chronos uses a loopback bridge instead of native messaging:
+
+```text
+Browser Extension -> http://127.0.0.1:8765 -> Judge Chronos app
+```
+
+The app listens only while browser tracking is enabled, recording consent is enabled, and Private Mode is off. Completed browser visits are persisted into the same session pipeline used for the timeline, reports, invoices, and rule-based categorization.
+
+Each extension must send the current bridge token from the app in the `X-Judge-Chronos-Token` header. The token is shown in the Browser screen under `Bridge Setup`.
+
+## Data Sent
+
+The extensions send:
+- URL
+- domain
+- page title
+- timestamps
+- tab identifier
+- active / inactive / blur / closed events
+
+All communication stays on the local machine.
 
 ## Chrome Extension
 
-### Installation (Development)
+Development install:
+1. Open `chrome://extensions/`
+2. Enable Developer Mode
+3. Click `Load unpacked`
+4. Select `extensions/chrome`
 
-1. Open Chrome and navigate to `chrome://extensions/`
-2. Enable "Developer mode" in the top right
-3. Click "Load unpacked"
-4. Select the `extensions/chrome` folder
-5. The extension should now be installed
-
-### Installation (Production - Chrome Web Store)
-
-Coming soon...
+The Chrome background service worker posts browser activity to the app over loopback HTTP.
 
 ## Safari Extension
 
-### Installation
+There are now two Safari paths in the repo:
+- Source runtime files for the open-source extension at `extensions/safari`
+- Bundled Safari app-extension targets in the Xcode project for both the direct app and the Mac App Store app, sourced from `Judge Chronos/Judge Chronos Safari Extension`
 
-The Safari extension is bundled with the Judge Chronos macOS app:
-
-1. Install Judge Chronos from the Mac App Store or directly
-2. Open Safari Preferences → Extensions
-3. Enable "Judge Chronos Extension"
-4. Grant permissions when prompted
-
-### Building from Source
-
-1. Open `extensions/safari/Judge Chronos Extension.xcodeproj` in Xcode
-2. Build and run the extension target
-3. Safari will prompt you to enable the extension
-
-## How It Works
-
-### Native Messaging
-
-The extensions communicate with the Judge Chronos app using **Native Messaging**:
-
-```
-Browser Extension → Native Host → Judge Chronos App
-```
-
-### Data Tracked
-
-- **URL**: The current webpage URL
-- **Domain**: Extracted domain (e.g., "github.com")
-- **Page Title**: Document title
-- **Active Time**: Time spent on each site
-- **Focus State**: Whether the browser/tab is active
-
-### Privacy
-
-- All data is processed locally
-- No data is sent to external servers
-- URLs are analyzed on-device for productivity scoring
-- You can pause tracking at any time via the extension popup
-
-## Extension Architecture
-
-### Chrome Extension
-
-```
-manifest.json       # Extension configuration
-background.js       # Service worker for native messaging
-content.js          # Injected into every page
-popup.html/js       # Extension popup UI
-```
-
-### Safari Extension
-
-Uses Safari's Web Extension API which is compatible with Chrome's extension format.
+Current status:
+- both app targets embed a Safari extension inside the app
+- the extension event model matches the Chrome extension payloads
+- the open-source Safari files remain in the repo for inspection and development
 
 ## Message Types
 
-### From Extension to App
+- `CONNECTED`
+- `URL_ACTIVE`
+- `URL_INACTIVE`
+- `BROWSER_BLUR`
+- `TAB_CLOSED`
 
-| Type | Description |
-|------|-------------|
-| `URL_ACTIVE` | User is viewing this URL |
-| `URL_INACTIVE` | Tab hidden but still open |
-| `BROWSER_BLUR` | Browser window lost focus |
-| `TAB_CLOSED` | Tab was closed |
-| `CONNECTED` | Extension connected to native host |
+## Testing
 
-### From App to Extension
-
-| Type | Description |
-|------|-------------|
-| `PING` | Keep-alive check |
-| `GET_ACTIVE_TAB` | Request current tab info |
-
-## Development
-
-### Testing
-
-1. Build and run Judge Chronos app
-2. Install the browser extension
-3. Open browser console to see debug messages
-4. Check Judge Chronos Browser Extension settings
-
-### Debug Logs
-
-Enable debug logging in browser console:
-
-```javascript
-// Chrome
-localStorage.setItem('jc-debug', 'true');
-
-// Check connection
-chrome.runtime.sendMessage({ type: 'PING' });
-```
+1. Launch Judge Chronos.
+2. Grant activity recording consent.
+3. Enable browser tracking in onboarding or Settings.
+4. Open Judge Chronos, go to `Browser`, and copy the current bridge token.
+5. Install the extension in Chrome, or enable the bundled Safari extension from the Judge Chronos app in Safari Settings, and paste the token into the extension popup.
+6. Visit a few pages and confirm they appear in the Browser view and the timeline.
 
 ## Troubleshooting
 
-### Extension not connecting to app
-
-1. Ensure Judge Chronos app is running
-2. Check that native messaging host is registered:
-   - Look for `com.berkerceylan.judgechronos.browser.json` in `/Library/Application Support/Google/Chrome/NativeMessagingHosts/`
-3. Check browser console for errors
-4. Try reloading the extension
-
-### URLs not appearing in timeline
-
-1. Check extension permissions (should have access to all sites)
-2. Verify "Track Browser History" is enabled in Judge Chronos settings
-3. Ensure the domain is not in the exclusion list
-
-## License
-
-MIT License - Same as Judge Chronos app
+If pages do not appear:
+- make sure the app is running
+- make sure recording consent is enabled
+- make sure browser tracking is enabled in the app
+- make sure the extension token matches the current app token
+- confirm nothing else is occupying port `8765`
+- check the browser console for failed `fetch` requests to `127.0.0.1:8765`

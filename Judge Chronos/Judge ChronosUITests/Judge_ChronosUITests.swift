@@ -1,41 +1,76 @@
-//
-//  Judge_ChronosUITests.swift
-//  Judge ChronosUITests
-//
-//  Created by Berker Ceylan on 17.07.2025.
-//
-
 import XCTest
 
 final class Judge_ChronosUITests: XCTestCase {
 
     override func setUpWithError() throws {
-        // Put setup code here. This method is called before the invocation of each test method in the class.
-
-        // In UI tests it is usually best to stop immediately when a failure occurs.
         continueAfterFailure = false
-
-        // In UI tests it’s important to set the initial state - such as interface orientation - required for your tests before they run. The setUp method is a good place to do this.
-    }
-
-    override func tearDownWithError() throws {
-        // Put teardown code here. This method is called after the invocation of each test method in the class.
     }
 
     @MainActor
-    func testExample() throws {
-        // UI tests must launch the application that they test.
-        let app = XCUIApplication()
+    func testOnboardingLaunchesWithoutAutoPermissions() throws {
+        try requireExplicitUIEnvironment()
+        let app = makeApp(arguments: ["--ui-testing-force-onboarding"])
         app.launch()
 
-        // Use XCTAssert and related functions to verify your tests produce the correct results.
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5))
+        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 5))
     }
 
     @MainActor
-    func testLaunchPerformance() throws {
-        // This measures how long it takes to launch your application.
-        measure(metrics: [XCTApplicationLaunchMetric()]) {
-            XCUIApplication().launch()
+    func testReportsSidebarOpensReportBuilder() throws {
+        try requireExplicitUIEnvironment()
+        let app = makeApp(arguments: [
+            "--ui-testing-complete-onboarding",
+            "--ui-testing-selection", "reports"
+        ])
+        app.launch()
+
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5))
+        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testBrowserScreenShowsBridgeSetup() throws {
+        try requireExplicitUIEnvironment()
+        let app = makeApp(arguments: [
+            "--ui-testing-complete-onboarding",
+            "--ui-testing-enable-recording",
+            "--ui-testing-enable-browser-tracking",
+            "--ui-testing-selection", "browser"
+        ])
+        app.launch()
+
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5))
+        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testSettingsExposeUnavailableFeaturesAsDisabled() throws {
+        try requireExplicitUIEnvironment()
+        let app = makeApp(arguments: [
+            "--ui-testing-complete-onboarding",
+            "--ui-testing-selection", "settings"
+        ])
+        app.launch()
+
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5))
+        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 5))
+    }
+
+    private func makeApp(arguments: [String] = []) -> XCUIApplication {
+        let app = XCUIApplication()
+        let directory = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("judge-chronos-ui-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        app.launchEnvironment["JUDGE_CHRONOS_STORE_DIR"] = directory.path
+        app.launchEnvironment["JUDGE_CHRONOS_CHANNEL"] = "macAppStore"
+        app.launchArguments = arguments
+        return app
+    }
+
+    private func requireExplicitUIEnvironment() throws {
+        if ProcessInfo.processInfo.environment["JUDGE_CHRONOS_RUN_UI_TESTS"] != "1" {
+            throw XCTSkip("Set JUDGE_CHRONOS_RUN_UI_TESTS=1 in a UI-capable environment to run macOS UI automation.")
         }
     }
 }

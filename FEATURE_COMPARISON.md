@@ -1,169 +1,93 @@
-# Judge Chronos vs Timing.app - Feature Comparison
+# Judge Chronos v1 Timing-Style Parity Checklist
 
-## 🕒 Automatic Time Tracking (Core)
+Audited on April 20, 2026 against Timing's current public product pages and the shipped Judge Chronos codebase.
 
-| Feature | Timing.app | Judge Chronos | Status |
-|---------|------------|---------------|--------|
-| **Automatic app tracking** | ✅ Records all apps | ✅ Via NSWorkspace frontmost app | 🟢 Comparable |
-| **Document tracking** | ✅ Full document path tracking | ✅ Window title tracking (with Accessibility permission) | 🟢 Comparable |
-| **Website tracking** | ✅ Browser integration | ⚠️ Via window titles only (e.g., "Chrome — github.com") | 🟡 Partial |
-| **Automatic idle detection** | ✅ Detects when you stop using Mac | ✅ IdleMonitor with 5-min threshold | 🟢 Comparable |
-| **Interactive timeline** | ✅ Visual timeline with drag-drop | ✅ VisualTimelineView + TimelineView | 🟢 Comparable |
-| **Manual timers** | ✅ Start/stop timers | ✅ Focus Sessions (25/50/90 min) | 🟢 Comparable |
-| **Offline time entry** | ✅ Add offline time retroactively | ✅ Calendar integration + manual categorization | 🟢 Comparable |
+Status labels:
+- `implemented`: available in the app today
+- `partial`: present, but with clear scope or UX gaps
+- `missing`: planned for v1 parity but not yet delivered
+- `deferred`: intentionally out of scope for the solo-Mac v1
 
-### Notes
-- Judge Chronos uses **Accessibility API** for window titles vs Timing's deeper system integration
-- No automatic website URL extraction (would need browser extensions)
+## Scope
 
----
+Judge Chronos v1 targets Timing's core single-user macOS workflow:
+- automatic activity capture
+- browser tracking via extensions
+- projects and categorization
+- reports and exports
+- privacy controls
+- Mac App Store-safe distribution
 
-## 🤖 AI & Automation
+The following Timing capabilities are explicitly deferred from v1:
+- team collaboration
+- web dashboards
+- cloud sync
+- iPhone phone-log import
+- Screen Time import
+- third-party automation ecosystem features
 
-| Feature | Timing.app | Judge Chronos | Status |
-|---------|------------|---------------|--------|
-| **AI Summaries** | ✅ Actionable insights, groups activities | ✅ SummaryService.generateDailyRecap() | 🟢 Comparable |
-| **Auto time entries** | Entry-O-Matic creates entries from activities | ✅ RulesEngine auto-categorizes sessions | 🟢 Comparable |
-| **Rules system** | ⌥-drag to create rules | ✅ Priority-based RulesEngine | 🟢 Comparable |
-| **Post-call prompts** | ✅ Asks to log time after calls | ❌ Not implemented | 🔴 Missing |
+## Core Tracking
 
-### Notes
-- Judge Chronos uses Apple Intelligence for category suggestions (macOS 15+)
-- Rules are text-based patterns (not ⌥-drag gesture-based)
+| Capability | Timing | Judge Chronos | Status | Notes |
+|---|---|---|---|---|
+| Automatic foreground app tracking | Yes | Yes | `implemented` | Frontmost app changes flow into persisted timeline sessions. |
+| Window title capture | Yes | Yes | `implemented` | Uses Accessibility when available and supported by the active distribution channel. |
+| Idle detection | Yes | Yes | `implemented` | Idle periods are filtered out of derived sessions. |
+| Manual focus sessions | Yes | Yes | `implemented` | Built-in focus presets feed the same session model used by reporting. |
+| Historical KnowledgeC import | Yes | Direct app only | `partial` | Available in `Judge Chronos`, intentionally unavailable in `Judge Chronos MAS`. |
+| Automatic browser page tracking | Yes | Yes, via extensions | `implemented` | Chrome and Safari extension events now persist into the main activity pipeline. |
+| Browser tracking without extensions | Yes | No | `deferred` | v1 standardizes on extension-based page tracking. |
+| Timeline / day view | Yes | Yes | `implemented` | Browser and call sessions now appear alongside normal app sessions. |
 
----
+## Projects, Activities, and Rules
 
-## 📂 Projects & Organization
+| Capability | Timing | Judge Chronos | Status | Notes |
+|---|---|---|---|---|
+| Hierarchical projects | Yes | Yes | `implemented` | Repo already supports nested projects and project metadata. |
+| Categories / activities | Yes | Yes | `implemented` | Sessions can be categorized manually or by rules. |
+| Billable flags and budgets | Yes | Yes | `implemented` | Report and invoice flows consume shared session data. |
+| Productivity ratings | Yes | Yes | `implemented` | Existing productivity metadata remains available. |
+| Automatic rule-based categorization | Yes | Yes | `implemented` | Rules engine and context fusion continue to drive categorization. |
+| Exclusions / private mode | Yes | Yes | `implemented` | User can pause collection and exclude unwanted activity. |
+| Tags | Yes | Partial | `partial` | Data model support exists, but tag-driven workflows remain lighter than Timing. |
 
-| Feature | Timing.app | Judge Chronos | Status |
-|---------|------------|---------------|--------|
-| **Projects** | ✅ Hierarchical projects | ❌ Only Categories (flat) | 🔴 Missing hierarchy |
-| **Time entries** | ✅ Create/edit/manage records | ✅ Sessions derived from raw events | 🟢 Comparable |
-| **Filters** | ✅ Filter by criteria | ✅ Search by app/category/keyword | 🟢 Comparable |
-| **Exclusions** | ✅ Exclude apps/activities | ✅ ExclusionRule pattern matching | 🟢 Comparable |
-| **Productivity scores** | ✅ Rate projects, track trends | ❌ Not implemented | 🔴 Missing |
-| **Tags** | ✅ Multiple tags per entry | ⚠️ Data model exists but UI limited | 🟡 Partial |
+## Calls and Meetings
 
-### Notes
-- Judge Chronos has a simpler **Categories** system vs Timing's hierarchical **Projects**
-- No productivity scoring/ratings system
-- Tags exist in data model but not fully utilized in UI
+| Capability | Timing | Judge Chronos | Status | Notes |
+|---|---|---|---|---|
+| Post-call logging prompt | Yes | Yes | `implemented` | Call prompts are now wired into app lifecycle and user preferences. |
+| Persist accepted calls into reports | Yes | Yes | `implemented` | Accepted calls create normal sessions with `call` as their source. |
+| Calendar overlay / context | Yes | Yes | `implemented` | Calendar remains optional and additive. |
 
----
+## Reports and Export
 
-## 📊 Reports & Exports
+| Capability | Timing | Judge Chronos | Status | Notes |
+|---|---|---|---|---|
+| Report builder | Yes | Yes | `implemented` | Report builder is the primary export surface. |
+| PDF export | Yes | Yes | `implemented` | Already present in the shipped app. |
+| HTML export | Yes | Yes | `implemented` | Retained for v1. |
+| CSV export | Yes | Yes | `implemented` | Labeled as CSV / Excel-compatible export. |
+| XLSX export | Yes | No | `deferred` | Current exporter is intentionally positioned as CSV, not native XLSX. |
+| JSON backup/export | No | Yes | `implemented` | Extra portability feature. |
+| Invoicing workflow | Yes | Yes | `implemented` | Invoice/report builder remains available. |
 
-| Feature | Timing.app | Judge Chronos | Status |
-|---------|------------|---------------|--------|
-| **Reports** | ✅ Detailed reports | ✅ ReportingService with charts | 🟢 Comparable |
-| **PDF export** | ✅ | ❌ | 🔴 Missing |
-| **XLSX export** | ✅ | ❌ | 🔴 Missing |
-| **CSV export** | ✅ | ✅ CSVExporter | 🟢 Implemented |
-| **HTML export** | ✅ | ❌ | 🔴 Missing |
-| **JSON export** | ❌ | ✅ JSONExporter (lossless backup) | 🟢 Bonus feature |
-| **GrandTotal integration** | ✅ | ❌ | 🔴 Missing |
-| **Weekly recaps** | ✅ | ✅ WeeklyRecap with trends | 🟢 Comparable |
+## Privacy, Consent, and Distribution
 
-### Notes
-- Judge Chronos focuses on **data portability** (JSON backup) over formatted reports
-- No invoicing integration
+| Capability | Timing | Judge Chronos | Status | Notes |
+|---|---|---|---|---|
+| Explicit activity recording consent | Yes | Yes | `implemented` | Consent is now required before ingestion begins. |
+| Local-only storage | Partial | Yes | `implemented` | Judge Chronos stores activity locally and does not require accounts. |
+| MAS-safe sandboxed build | Yes | Yes | `implemented` | `Judge Chronos MAS` stays within App Sandbox limits. |
+| Dual distribution channels | No | Yes | `implemented` | Direct build and MAS build expose different capability envelopes. |
+| Privacy manifest | Yes | Yes | `implemented` | `PrivacyInfo.xcprivacy` is bundled with the app. |
+| Multi-language UI | Yes | English only | `deferred` | Localization is postponed until after the first v1 release. |
 
----
+## v1 Summary
 
-## ⚙️ General
+Judge Chronos now covers the core Timing-style solo-Mac workflow with these deliberate differences:
+- browser tracking uses browser extensions plus a loopback bridge instead of deep browser inspection
+- the direct build supports historical KnowledgeC import, while the MAS build does not
+- CSV remains the Excel-compatible spreadsheet export for v1; native XLSX is not advertised
+- cloud sync, teams, and phone-log style cross-device features remain out of scope
 
-| Feature | Timing.app | Judge Chronos | Status |
-|---------|------------|---------------|--------|
-| **Native Mac app** | ✅ AppKit/Swift | ✅ SwiftUI/AppKit hybrid | 🟢 Comparable |
-| **Preferences** | ✅ Customizable | ✅ SettingsView | 🟢 Comparable |
-| **Multi-language** | ✅ EN, DE, FR, JA, ES | ❌ English only | 🔴 Missing |
-| **Menu bar presence** | ✅ | ✅ MenuBarExtra | 🟢 Comparable |
-| **Privacy controls** | ✅ Exclusions, incognito | ✅ Private mode, exclusions | 🟢 Comparable |
-| **Team features** | ✅ Team plans | ❌ Single-user only | 🔴 Missing |
-| **Cloud sync** | ✅ | ❌ Local-only by design | 🟡 Intentional |
-| **Pricing** | Subscription ($8.90+/mo) | Free + optional tips | 🟢 Different model |
-
----
-
-## 🎯 Unique Strengths of Judge Chronos
-
-### 1. **Privacy-First Architecture**
-- All data stays local (no cloud)
-- No accounts required
-- MAS version doesn't require Full Disk Access
-- Open source (MIT License)
-
-### 2. **Apple Intelligence Integration**
-- AI-powered category suggestions
-- Uses native macOS 15+ Intelligence framework
-- Runs on-device
-
-### 3. **Dual Distribution Model**
-- Direct version: Full KnowledgeC.db access (more accurate)
-- MAS version: Sandbox-safe, privacy-focused
-
-### 4. **Immutable Data Model**
-- Raw events never modified
-- Derived sessions allow logical edits while preserving originals
-- Full audit trail of rule applications
-
-### 5. **Focus Sessions**
-- Built-in Pomodoro-style focus timer
-- Integrates with category system
-- Automatic categorization during focus time
-
----
-
-## 🔴 Key Gaps to Match Timing.app
-
-### High Priority (Core Functionality)
-1. **Hierarchical Projects** - Categories are flat; need nested project structure
-2. **Website URL Extraction** - Would need browser extensions
-3. **Better Export Formats** - PDF, XLSX for invoicing
-4. **Multi-language Support** - Localize to DE, FR, JA, ES
-
-### Medium Priority (Nice to Have)
-5. **Post-Call Prompts** - Detect video calls, prompt for logging
-6. **Productivity Scoring** - Rate categories, track trends over time
-7. **Billing Integration** - GrandTotal or similar invoicing app support
-
-### Lower Priority (Advanced Features)
-8. **Team Features** - Multi-user, shared projects
-9. **llms.txt** - Machine-readable documentation
-
----
-
-## 📊 Summary Matrix
-
-| Category | Timing.app | Judge Chronos | Parity |
-|----------|------------|---------------|--------|
-| Core Tracking | ⭐⭐⭐⭐⭐ | ⭐⭐⭐⭐☆ | 80% |
-| AI/Automation | ⭐⭐⭐⭐⭐ | ⭐⭐⭐⭐☆ | 80% |
-| Organization | ⭐⭐⭐⭐⭐ | ⭐⭐⭐☆☆ | 60% |
-| Reports/Exports | ⭐⭐⭐⭐⭐ | ⭐⭐⭐☆☆ | 60% |
-| Privacy | ⭐⭐⭐⭐☆ | ⭐⭐⭐⭐⭐ | 100%+ |
-| Value | ⭐⭐⭐☆☆ (subscription) | ⭐⭐⭐⭐⭐ (free) | N/A |
-
-**Overall Feature Parity: ~70%** (strong on core tracking, weaker on enterprise/reporting features)
-
----
-
-## 🚀 Recommended Next Steps for MAS Readiness
-
-### For v0.1.0 (Current Release)
-- ✅ Core functionality is solid
-- ✅ MAS-compliant architecture
-- ✅ IAP donations configured
-
-### For v0.2.0+ (Future Improvements)
-1. Add PDF/XLSX export for invoicing
-2. Implement hierarchical projects
-3. Browser extensions for URL tracking
-4. Multi-language localization
-5. Productivity scoring system
-
-### Competitive Advantages to Highlight
-1. **Privacy**: "Your data never leaves your Mac"
-2. **Free**: "Optional tips, no subscription"
-3. **Open Source**: "MIT licensed, community-driven"
-4. **Native AI**: "Apple Intelligence powered suggestions"
+This file is the source-of-truth parity checklist for the open-source project and App Store preparation work.

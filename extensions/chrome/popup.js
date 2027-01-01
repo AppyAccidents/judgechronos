@@ -1,99 +1,66 @@
-// Judge Chronos - Popup Script
+async function currentTab() {
+  const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+  return tabs[0];
+}
 
-document.addEventListener('DOMContentLoaded', async () => {
-  const statusDot = document.getElementById('statusDot');
-  const statusText = document.getElementById('statusText');
+function setStatus(message, isError = false) {
+  const status = document.getElementById('status');
+  status.textContent = message;
+  status.style.color = isError ? '#b91c1c' : '#475569';
+}
+
+async function refreshTabSummary() {
+  const tab = await currentTab();
   const siteName = document.getElementById('siteName');
   const siteUrl = document.getElementById('siteUrl');
-  const sessionTime = document.getElementById('sessionTime');
-  const todayTime = document.getElementById('todayTime');
-  const openAppBtn = document.getElementById('openApp');
-  const pauseBtn = document.getElementById('pauseTracking');
-  
-  let isPaused = false;
-  let sessionStartTime = Date.now();
-  
-  // Format time display
-  function formatTime(ms) {
-    const seconds = Math.floor(ms / 1000);
-    const minutes = Math.floor(seconds / 60);
-    const hours = Math.floor(minutes / 60);
-    const remainingMinutes = minutes % 60;
-    
-    if (hours > 0) {
-      return `${hours}:${remainingMinutes.toString().padStart(2, '0')}`;
+
+  if (!tab) {
+    siteName.textContent = 'No active tab';
+    siteUrl.textContent = 'Open a page to see live tracking details.';
+    return;
+  }
+
+  siteName.textContent = tab.title || 'Untitled page';
+  siteUrl.textContent = tab.url || 'No URL available';
+}
+
+async function loadToken() {
+  chrome.runtime.sendMessage({ type: 'READ_TOKEN' }, (response) => {
+    if (chrome.runtime.lastError) {
+      setStatus('Unable to read the saved token.', true);
+      return;
     }
-    return `${minutes}:${(seconds % 60).toString().padStart(2, '0')}`;
-  }
-  
-  // Get current tab info
-  async function getCurrentTab() {
-    const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
-    return tabs[0];
-  }
-  
-  // Update display
-  async function updateDisplay() {
-    try {
-      const tab = await getCurrentTab();
-      
-      if (tab) {
-        siteName.textContent = tab.title || 'Unknown';
-        
-        // Extract domain
-        try {
-          const url = new URL(tab.url);
-          siteUrl.textContent = url.hostname.replace(/^www\./, '');
-        } catch {
-          siteUrl.textContent = tab.url || '-';
-        }
-      }
-      
-      // Update session time
-      if (!isPaused) {
-        sessionTime.textContent = formatTime(Date.now() - sessionStartTime);
-      }
-      
-    } catch (error) {
-      console.error('[Judge Chronos Popup] Error:', error);
+    document.getElementById('token').value = response?.token || '';
+    if (response?.token) {
+      setStatus('Bridge token loaded. Use Check Connection to confirm the app can receive events.');
     }
-  }
-  
-  // Check connection status
-  function checkStatus() {
-    // Try to ping the background script
-    chrome.runtime.sendMessage({ type: 'PING' }, (response) => {
-      if (chrome.runtime.lastError) {
-        statusDot.classList.add('disconnected');
-        statusText.textContent = 'Not connected';
-      } else {
-        statusDot.classList.remove('disconnected');
-        statusText.textContent = 'Connected to app';
-      }
-    });
-  }
-  
-  // Open app button
-  openAppBtn.addEventListener('click', () => {
-    // This would open the Judge Chronos app
-    // On macOS, use a custom URL scheme
-    window.open('judgechronos://open', '_blank');
   });
-  
-  // Pause button
-  pauseBtn.addEventListener('click', () => {
-    isPaused = !isPaused;
-    pauseBtn.textContent = isPaused ? 'Resume' : 'Pause';
-    
-    chrome.runtime.sendMessage({
-      type: isPaused ? 'PAUSE_TRACKING' : 'RESUME_TRACKING'
-    });
+}
+
+function saveToken() {
+  const token = document.getElementById('token').value.trim();
+  chrome.runtime.sendMessage({ type: 'CONFIGURE_TOKEN', token }, (response) => {
+    if (chrome.runtime.lastError || !response?.saved) {
+      setStatus('Failed to save the bridge token.', true);
+      return;
+    }
+    setStatus(token ? 'Bridge token saved locally in Chrome.' : 'Bridge token cleared.');
   });
-  
-  // Initial update
-  updateDisplay();
-  checkStatus();
-  
-  // Update timer every second
-  setInterval(updateDisplay, 1000);
+}
+
+function checkConnection() {
+  chrome.runtime.sendMessage({ type: 'HEALTH_CHECK' }, (response) => {
+    if (chrome.runtime.lastError || !response?.received) {
+      setStatus('Judge Chronos did not accept the connection. Make sure the app is running, browser tracking is enabled, and the token matches.', true);
+      return;
+    }
+    setStatus('Judge Chronos accepted the connection.');
+  });
+}
+
+document.addEventListener('DOMContentLoaded', async () => {
+  document.getElementById('saveToken').addEventListener('click', saveToken);
+  document.getElementById('checkConnection').addEventListener('click', checkConnection);
+  await refreshTabSummary();
+  await loadToken();
 });

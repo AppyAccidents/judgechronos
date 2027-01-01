@@ -467,7 +467,6 @@ struct OvertimeSection: View {
             HStack(spacing: 8) {
                 ForEach(weeklySummary, id: \.date) { day in
                     VStack(spacing: 4) {
-                        let formatter = DateFormatter()
                         Text({
                             let f = DateFormatter()
                             f.dateFormat = "EEE"

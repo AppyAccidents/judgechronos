@@ -16,7 +16,7 @@ struct ActivitySQLiteState {
     var contextEvents: [ContextEvent]
 }
 
-final class ActivitySQLiteStore {
+final class ActivitySQLiteStore: @unchecked Sendable {
     private let dbPath: String
 
     init(baseDirectory: URL) {
@@ -151,7 +151,7 @@ final class ActivitySQLiteStore {
             sqlite3_bind_text(statement, 1, event.id.uuidString, -1, SQLITE_TRANSIENT)
             sqlite3_bind_double(statement, 2, event.timestamp.timeIntervalSince1970)
             sqlite3_bind_text(statement, 3, event.metadataHash, -1, SQLITE_TRANSIENT)
-            payload.withUnsafeBytes { bytes in
+            _ = payload.withUnsafeBytes { bytes in
                 sqlite3_bind_blob(statement, 4, bytes.baseAddress, Int32(payload.count), SQLITE_TRANSIENT)
             }
             guard sqlite3_step(statement) == SQLITE_DONE else {
@@ -176,7 +176,7 @@ final class ActivitySQLiteStore {
             sqlite3_bind_text(statement, 1, session.id.uuidString, -1, SQLITE_TRANSIENT)
             sqlite3_bind_double(statement, 2, session.startTime.timeIntervalSince1970)
             sqlite3_bind_double(statement, 3, session.endTime.timeIntervalSince1970)
-            payload.withUnsafeBytes { bytes in
+            _ = payload.withUnsafeBytes { bytes in
                 sqlite3_bind_blob(statement, 4, bytes.baseAddress, Int32(payload.count), SQLITE_TRANSIENT)
             }
             guard sqlite3_step(statement) == SQLITE_DONE else {
@@ -201,7 +201,7 @@ final class ActivitySQLiteStore {
             sqlite3_bind_text(statement, 1, match.id.uuidString, -1, SQLITE_TRANSIENT)
             sqlite3_bind_text(statement, 2, match.sessionId.uuidString, -1, SQLITE_TRANSIENT)
             sqlite3_bind_double(statement, 3, match.timestamp.timeIntervalSince1970)
-            payload.withUnsafeBytes { bytes in
+            _ = payload.withUnsafeBytes { bytes in
                 sqlite3_bind_blob(statement, 4, bytes.baseAddress, Int32(payload.count), SQLITE_TRANSIENT)
             }
             guard sqlite3_step(statement) == SQLITE_DONE else {
@@ -225,7 +225,7 @@ final class ActivitySQLiteStore {
             let payload = try encoder.encode(event)
             sqlite3_bind_text(statement, 1, event.id.uuidString, -1, SQLITE_TRANSIENT)
             sqlite3_bind_double(statement, 2, event.timestamp.timeIntervalSince1970)
-            payload.withUnsafeBytes { bytes in
+            _ = payload.withUnsafeBytes { bytes in
                 sqlite3_bind_blob(statement, 3, bytes.baseAddress, Int32(payload.count), SQLITE_TRANSIENT)
             }
             guard sqlite3_step(statement) == SQLITE_DONE else {

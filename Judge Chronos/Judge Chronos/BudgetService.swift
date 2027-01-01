@@ -22,7 +22,7 @@ final class BudgetService {
 
         let totalTime = dataStore.sessions
             .filter { session in
-                guard let pid = session.projectId else { return false }
+                guard let pid = dataStore.effectiveProjectId(for: session) else { return false }
                 return projectIds.contains(pid) && !session.isBreak
             }
             .reduce(0) { $0 + $1.duration }

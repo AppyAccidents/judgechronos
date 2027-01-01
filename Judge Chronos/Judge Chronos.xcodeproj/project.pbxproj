@@ -7,12 +7,40 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		5A01EE91028F42798D2B9A15 /* Judge Chronos Safari Extension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A7B6E0C641B548F5B9C9297A /* Judge Chronos Safari Extension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		6B6F4E9E40D443C48681BEB8 /* SafariWebExtensionHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 674C58CD73CE438091D49724 /* SafariWebExtensionHandler.swift */; };
+		65B2DD90F4E04035913C750D /* content.js in Resources */ = {isa = PBXBuildFile; fileRef = 6E1FB25D2257466B8F435621 /* content.js */; };
+		94C40E0045874FE98F9128E9 /* manifest.json in Resources */ = {isa = PBXBuildFile; fileRef = 997FF045E372407DA1413A54 /* manifest.json */; };
+		B067A83362034826A2630216 /* popup.js in Resources */ = {isa = PBXBuildFile; fileRef = 33641367B66E41A48FCA9739 /* popup.js */; };
+		B1673AD207314AD48A0A7425 /* SafariWebExtensionHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 674C58CD73CE438091D49724 /* SafariWebExtensionHandler.swift */; };
+		B760A8D1026D43B0BD120DFB /* Judge Chronos Safari Direct Extension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = D959AB6CC11644AAA9E257CA /* Judge Chronos Safari Direct Extension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		C2807ECB300A4E5A9FD13EF5 /* background.js in Resources */ = {isa = PBXBuildFile; fileRef = 26882452729A44C28068FFF5 /* background.js */; };
+		D9476F05B6324286A6381FD5 /* popup.js in Resources */ = {isa = PBXBuildFile; fileRef = 33641367B66E41A48FCA9739 /* popup.js */; };
+		E3B044CBB644410E99ABEAC6 /* popup.html in Resources */ = {isa = PBXBuildFile; fileRef = 6BEEF799AD7842A3A08D0D34 /* popup.html */; };
+		F776D0609B964146997C19A2 /* content.js in Resources */ = {isa = PBXBuildFile; fileRef = 6E1FB25D2257466B8F435621 /* content.js */; };
+		F98772A15F574704BBE32686 /* background.js in Resources */ = {isa = PBXBuildFile; fileRef = 26882452729A44C28068FFF5 /* background.js */; };
+		029BF89F494B41859EC76337 /* popup.html in Resources */ = {isa = PBXBuildFile; fileRef = 6BEEF799AD7842A3A08D0D34 /* popup.html */; };
+		29DE8932DC4D45E2BF492B86 /* manifest.json in Resources */ = {isa = PBXBuildFile; fileRef = 997FF045E372407DA1413A54 /* manifest.json */; };
 		4CE1A943E3C42FB721B1EC52 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 4B08538F492BE8EB9F1418AB /* Cocoa.framework */; };
 		E73C10612E29479D00629BD4 /* SQLite in Frameworks */ = {isa = PBXBuildFile; productRef = E73C10602E29479D00629BD4 /* SQLite */; };
 		F40A3A2B8C1B34A30B29DA60 /* SQLite in Frameworks */ = {isa = PBXBuildFile; productRef = E73C10602E29479D00629BD4 /* SQLite */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		6CC8F04F0A6B487484C4AC93 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E73C101F2E2946C200629BD4 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 7E9E34AA71AD4C8BB7CBDF74;
+			remoteInfo = "Judge Chronos Safari Direct Extension";
+		};
+		6EB2DA770A16411D83F36C6C /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E73C101F2E2946C200629BD4 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 46334EAEE77C4AFB8E3AD5F2;
+			remoteInfo = "Judge Chronos Safari Extension";
+		};
 		E73C10362E2946C300629BD4 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = E73C101F2E2946C200629BD4 /* Project object */;
@@ -29,9 +57,43 @@
 		};
 /* End PBXContainerItemProxy section */
 
+/* Begin PBXCopyFilesBuildPhase section */
+		7F3B14C406C64C7A84666A50 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				B760A8D1026D43B0BD120DFB /* Judge Chronos Safari Direct Extension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D2FE5F920A994AC693DE070A /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				5A01EE91028F42798D2B9A15 /* Judge Chronos Safari Extension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
 		00700FCCFCD17F4379297994 /* Judge Chronos MAS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Judge Chronos MAS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		26882452729A44C28068FFF5 /* background.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = background.js; sourceTree = "<group>"; };
 		4B08538F492BE8EB9F1418AB /* Cocoa.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Cocoa.framework; path = Platforms/MacOSX.platform/Developer/SDKs/MacOSX15.0.sdk/System/Library/Frameworks/Cocoa.framework; sourceTree = DEVELOPER_DIR; };
+		33641367B66E41A48FCA9739 /* popup.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = popup.js; sourceTree = "<group>"; };
+		674C58CD73CE438091D49724 /* SafariWebExtensionHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SafariWebExtensionHandler.swift; sourceTree = "<group>"; };
+		6BEEF799AD7842A3A08D0D34 /* popup.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = popup.html; sourceTree = "<group>"; };
+		6E1FB25D2257466B8F435621 /* content.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = content.js; sourceTree = "<group>"; };
+		76CAFD4AAD604DDE97364C54 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		997FF045E372407DA1413A54 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = manifest.json; sourceTree = "<group>"; };
+		A7B6E0C641B548F5B9C9297A /* Judge Chronos Safari Extension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = "Judge Chronos Safari Extension.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
+		D959AB6CC11644AAA9E257CA /* Judge Chronos Safari Direct Extension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = "Judge Chronos Safari Direct Extension.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
 		E73C10272E2946C200629BD4 /* Judge Chronos.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Judge Chronos.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		E73C10352E2946C300629BD4 /* Judge ChronosTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "Judge ChronosTests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		E73C103F2E2946C300629BD4 /* Judge ChronosUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "Judge ChronosUITests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -62,6 +124,20 @@
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		0D1B281D971F42478C79BB40 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F8CFAD3C285A44C4B9539458 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		E669CE918120823FEC658F4E /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -116,6 +192,7 @@
 			isa = PBXGroup;
 			children = (
 				E73C10292E2946C200629BD4 /* Judge Chronos */,
+				BB0B8F0FA40347E199FC2986 /* Judge Chronos Safari Extension */,
 				E73C10382E2946C300629BD4 /* Judge ChronosTests */,
 				E73C10422E2946C300629BD4 /* Judge ChronosUITests */,
 				E73C10282E2946C200629BD4 /* Products */,
@@ -130,8 +207,32 @@
 				E73C10352E2946C300629BD4 /* Judge ChronosTests.xctest */,
 				E73C103F2E2946C300629BD4 /* Judge ChronosUITests.xctest */,
 				00700FCCFCD17F4379297994 /* Judge Chronos MAS.app */,
+				A7B6E0C641B548F5B9C9297A /* Judge Chronos Safari Extension.appex */,
+				D959AB6CC11644AAA9E257CA /* Judge Chronos Safari Direct Extension.appex */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		642C1CFC1C0D4A19B6B2FE52 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				26882452729A44C28068FFF5 /* background.js */,
+				6E1FB25D2257466B8F435621 /* content.js */,
+				997FF045E372407DA1413A54 /* manifest.json */,
+				6BEEF799AD7842A3A08D0D34 /* popup.html */,
+				33641367B66E41A48FCA9739 /* popup.js */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		BB0B8F0FA40347E199FC2986 /* Judge Chronos Safari Extension */ = {
+			isa = PBXGroup;
+			children = (
+				642C1CFC1C0D4A19B6B2FE52 /* Resources */,
+				674C58CD73CE438091D49724 /* SafariWebExtensionHandler.swift */,
+				76CAFD4AAD604DDE97364C54 /* Info.plist */,
+			);
+			path = "Judge Chronos Safari Extension";
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -144,10 +245,12 @@
 				3BE47200A857EFBEB879FAA9 /* Sources */,
 				E669CE918120823FEC658F4E /* Frameworks */,
 				4D9A0B12B142D1E706FCB21E /* Resources */,
+				D2FE5F920A994AC693DE070A /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				AA6735E6CDCE4A799F46FCF6 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				E73C10292E2946C200629BD4 /* Judge Chronos */,
@@ -160,6 +263,25 @@
 			productReference = 00700FCCFCD17F4379297994 /* Judge Chronos MAS.app */;
 			productType = "com.apple.product-type.application";
 		};
+		46334EAEE77C4AFB8E3AD5F2 /* Judge Chronos Safari Extension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 6FE35727FD9746478C1DF20F /* Build configuration list for PBXNativeTarget "Judge Chronos Safari Extension" */;
+			buildPhases = (
+				FD1C8920251F4F159F46D873 /* Sources */,
+				F8CFAD3C285A44C4B9539458 /* Frameworks */,
+				30B8511983644646866D6A45 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "Judge Chronos Safari Extension";
+			packageProductDependencies = (
+			);
+			productName = "Judge Chronos Safari Extension";
+			productReference = A7B6E0C641B548F5B9C9297A /* Judge Chronos Safari Extension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		E73C10262E2946C200629BD4 /* Judge Chronos */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = E73C10492E2946C300629BD4 /* Build configuration list for PBXNativeTarget "Judge Chronos" */;
@@ -167,10 +289,12 @@
 				E73C10232E2946C200629BD4 /* Sources */,
 				E73C10242E2946C200629BD4 /* Frameworks */,
 				E73C10252E2946C200629BD4 /* Resources */,
+				7F3B14C406C64C7A84666A50 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				E1783549F87D4B43BA71922A /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				E73C10292E2946C200629BD4 /* Judge Chronos */,
@@ -182,6 +306,25 @@
 			productName = "Judge Chronos";
 			productReference = E73C10272E2946C200629BD4 /* Judge Chronos.app */;
 			productType = "com.apple.product-type.application";
+		};
+		7E9E34AA71AD4C8BB7CBDF74 /* Judge Chronos Safari Direct Extension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 439784DB836844569CF8A2D7 /* Build configuration list for PBXNativeTarget "Judge Chronos Safari Direct Extension" */;
+			buildPhases = (
+				1D9A0AADD312457E8CDC59EE /* Sources */,
+				0D1B281D971F42478C79BB40 /* Frameworks */,
+				1A98E57FB9BC47C8B7FBAB14 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "Judge Chronos Safari Direct Extension";
+			packageProductDependencies = (
+			);
+			productName = "Judge Chronos Safari Direct Extension";
+			productReference = D959AB6CC11644AAA9E257CA /* Judge Chronos Safari Direct Extension.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 		E73C10342E2946C300629BD4 /* Judge ChronosTests */ = {
 			isa = PBXNativeTarget;
@@ -235,6 +378,12 @@
 				LastSwiftUpdateCheck = 1640;
 				LastUpgradeCheck = 2620;
 				TargetAttributes = {
+					46334EAEE77C4AFB8E3AD5F2 = {
+						CreatedOnToolsVersion = 26.4;
+					};
+					7E9E34AA71AD4C8BB7CBDF74 = {
+						CreatedOnToolsVersion = 26.4;
+					};
 					E73C10262E2946C200629BD4 = {
 						CreatedOnToolsVersion = 16.4;
 					};
@@ -265,6 +414,8 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
+				46334EAEE77C4AFB8E3AD5F2 /* Judge Chronos Safari Extension */,
+				7E9E34AA71AD4C8BB7CBDF74 /* Judge Chronos Safari Direct Extension */,
 				E73C10262E2946C200629BD4 /* Judge Chronos */,
 				E73C10342E2946C300629BD4 /* Judge ChronosTests */,
 				E73C103E2E2946C300629BD4 /* Judge ChronosUITests */,
@@ -274,6 +425,30 @@
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		1A98E57FB9BC47C8B7FBAB14 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F98772A15F574704BBE32686 /* background.js in Resources */,
+				F776D0609B964146997C19A2 /* content.js in Resources */,
+				29DE8932DC4D45E2BF492B86 /* manifest.json in Resources */,
+				029BF89F494B41859EC76337 /* popup.html in Resources */,
+				B067A83362034826A2630216 /* popup.js in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		30B8511983644646866D6A45 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C2807ECB300A4E5A9FD13EF5 /* background.js in Resources */,
+				65B2DD90F4E04035913C750D /* content.js in Resources */,
+				94C40E0045874FE98F9128E9 /* manifest.json in Resources */,
+				E3B044CBB644410E99ABEAC6 /* popup.html in Resources */,
+				D9476F05B6324286A6381FD5 /* popup.js in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		4D9A0B12B142D1E706FCB21E /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -305,10 +480,26 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		1D9A0AADD312457E8CDC59EE /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B1673AD207314AD48A0A7425 /* SafariWebExtensionHandler.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		3BE47200A857EFBEB879FAA9 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		FD1C8920251F4F159F46D873 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6B6F4E9E40D443C48681BEB8 /* SafariWebExtensionHandler.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -336,6 +527,16 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		AA6735E6CDCE4A799F46FCF6 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 46334EAEE77C4AFB8E3AD5F2 /* Judge Chronos Safari Extension */;
+			targetProxy = 6EB2DA770A16411D83F36C6C /* PBXContainerItemProxy */;
+		};
+		E1783549F87D4B43BA71922A /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 7E9E34AA71AD4C8BB7CBDF74 /* Judge Chronos Safari Direct Extension */;
+			targetProxy = 6CC8F04F0A6B487484C4AC93 /* PBXContainerItemProxy */;
+		};
 		E73C10372E2946C300629BD4 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = E73C10262E2946C200629BD4 /* Judge Chronos */;
@@ -349,6 +550,130 @@
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
+		B5D0E0A7B5BD468990AC9787 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 56ZVD96SR4;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Judge Chronos Safari Extension/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "Judge Chronos Safari";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"-framework",
+					SafariServices,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "berkerceylan.Judge-Chronos.SafariExtension";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		C01C5993F771494F9C1C2E21 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 56ZVD96SR4;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Judge Chronos Safari Extension/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "Judge Chronos Safari";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"-framework",
+					SafariServices,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "berkerceylan.Judge-Chronos.SafariExtension";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		00B3D4974D914EFEAFBEE089 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2;
+				DEVELOPMENT_TEAM = 56ZVD96SR4;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Judge Chronos Safari Extension/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "Judge Chronos Safari";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 0.1.0;
+				OTHER_LDFLAGS = (
+					"-framework",
+					SafariServices,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "berkerceylan.Judge-Chronos-MAS.SafariExtension";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		00E855D81F774DAAAFEF9D61 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2;
+				DEVELOPMENT_TEAM = 56ZVD96SR4;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Judge Chronos Safari Extension/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "Judge Chronos Safari";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 0.1.0;
+				OTHER_LDFLAGS = (
+					"-framework",
+					SafariServices,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "berkerceylan.Judge-Chronos-MAS.SafariExtension";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
 		3DB9826A8C6E38C910446094 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -680,6 +1005,24 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		439784DB836844569CF8A2D7 /* Build configuration list for PBXNativeTarget "Judge Chronos Safari Direct Extension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C01C5993F771494F9C1C2E21 /* Debug */,
+				B5D0E0A7B5BD468990AC9787 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		6FE35727FD9746478C1DF20F /* Build configuration list for PBXNativeTarget "Judge Chronos Safari Extension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				00B3D4974D914EFEAFBEE089 /* Debug */,
+				00E855D81F774DAAAFEF9D61 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		E73C10222E2946C200629BD4 /* Build configuration list for PBXProject "Judge Chronos" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (

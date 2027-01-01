@@ -1155,6 +1155,7 @@ struct TimelineRow: View {
                             Text(inferenceSummary(projectName: inferredProjectName, activityName: inferredActivityName))
                                 .font(.footnote)
                                 .foregroundColor(AppTheme.Colors.primary)
+                                .help(dataStore.inferenceReasons(for: session).map(\.summary).joined(separator: "\n"))
                         }
                     }
                     if let session {

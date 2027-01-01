@@ -30,7 +30,11 @@ final class RulesEngine {
         if session.projectId == nil {
             session.projectId = rule.targetProjectId
         }
-        
+
+        if session.activityId == nil {
+            session.activityId = rule.targetActivityId
+        }
+
         if !rule.targetTagIds.isEmpty {
             session.tagIds.formUnion(rule.targetTagIds)
         }
@@ -44,6 +48,7 @@ final class RulesEngine {
         var changes: [String] = []
         if rule.targetCategoryId != nil { changes.append("Category") }
         if rule.targetProjectId != nil { changes.append("Project") }
+        if rule.targetActivityId != nil { changes.append("Activity") }
         if !rule.targetTagIds.isEmpty { changes.append("Tags") }
         if rule.markAsPrivate { changes.append("Private") }
         return changes.joined(separator: ", ")

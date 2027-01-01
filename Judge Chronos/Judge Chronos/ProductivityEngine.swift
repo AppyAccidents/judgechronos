@@ -247,7 +247,7 @@ final class ProductivityEngine: ObservableObject {
     // MARK: - Categorize Session
     private func categorizeSession(_ session: Session, dataStore: LocalDataStore) -> ProductivityCategory {
         // Check project rating first
-        if let projectId = session.projectId,
+        if let projectId = dataStore.effectiveProjectId(for: session),
            let project = dataStore.projects.first(where: { $0.id == projectId }),
            let rating = project.productivityRating {
             return category(from: rating)

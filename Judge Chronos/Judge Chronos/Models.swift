@@ -4,6 +4,8 @@ import SwiftUI
 
 enum ActivityEventSource: String, Codable, Hashable {
     case appUsage
+    case browser
+    case call
     case calendar
     case idle
 }
@@ -26,14 +28,19 @@ struct Session: Identifiable, Hashable, Codable {
     var endTime: Date
     var duration: TimeInterval { endTime.timeIntervalSince(startTime) }
     var sourceApp: String
+    var source: ActivityEventSource
     var bundleId: String?
     var lastWindowTitle: String?
     var windowTitleSamples: [String]
+    var documentPathSamples: [String]
+    var repoRootSamples: [String]
+    var gitBranchSamples: [String]
     var overlappingMeetingIds: [String]
     var rawEventIds: [UUID]
     var projectId: UUID?
     var inferredProjectId: UUID?
     var inferenceConfidence: Double
+    var inferenceReasons: [InferenceReason]
     var categoryId: UUID?
     var tagIds: Set<UUID>
     var note: String?
@@ -47,14 +54,19 @@ struct Session: Identifiable, Hashable, Codable {
         startTime: Date,
         endTime: Date,
         sourceApp: String,
+        source: ActivityEventSource = .appUsage,
         bundleId: String? = nil,
         lastWindowTitle: String? = nil,
         windowTitleSamples: [String] = [],
+        documentPathSamples: [String] = [],
+        repoRootSamples: [String] = [],
+        gitBranchSamples: [String] = [],
         overlappingMeetingIds: [String] = [],
         rawEventIds: [UUID],
         projectId: UUID? = nil,
         inferredProjectId: UUID? = nil,
         inferenceConfidence: Double = 0,
+        inferenceReasons: [InferenceReason] = [],
         categoryId: UUID? = nil,
         tagIds: Set<UUID> = [],
         note: String? = nil,
@@ -67,14 +79,19 @@ struct Session: Identifiable, Hashable, Codable {
         self.startTime = startTime
         self.endTime = endTime
         self.sourceApp = sourceApp
+        self.source = source
         self.bundleId = bundleId
         self.lastWindowTitle = lastWindowTitle
         self.windowTitleSamples = windowTitleSamples
+        self.documentPathSamples = documentPathSamples
+        self.repoRootSamples = repoRootSamples
+        self.gitBranchSamples = gitBranchSamples
         self.overlappingMeetingIds = overlappingMeetingIds
         self.rawEventIds = rawEventIds
         self.projectId = projectId
         self.inferredProjectId = inferredProjectId
         self.inferenceConfidence = inferenceConfidence
+        self.inferenceReasons = inferenceReasons
         self.categoryId = categoryId
         self.tagIds = tagIds
         self.note = note
@@ -89,14 +106,19 @@ struct Session: Identifiable, Hashable, Codable {
         case startTime
         case endTime
         case sourceApp
+        case source
         case bundleId
         case lastWindowTitle
         case windowTitleSamples
+        case documentPathSamples
+        case repoRootSamples
+        case gitBranchSamples
         case overlappingMeetingIds
         case rawEventIds
         case projectId
         case inferredProjectId
         case inferenceConfidence
+        case inferenceReasons
         case categoryId
         case tagIds
         case note
@@ -112,14 +134,19 @@ struct Session: Identifiable, Hashable, Codable {
         startTime = try container.decode(Date.self, forKey: .startTime)
         endTime = try container.decode(Date.self, forKey: .endTime)
         sourceApp = try container.decode(String.self, forKey: .sourceApp)
+        source = try container.decodeIfPresent(ActivityEventSource.self, forKey: .source) ?? .appUsage
         bundleId = try container.decodeIfPresent(String.self, forKey: .bundleId)
         lastWindowTitle = try container.decodeIfPresent(String.self, forKey: .lastWindowTitle)
         windowTitleSamples = try container.decodeIfPresent([String].self, forKey: .windowTitleSamples) ?? []
+        documentPathSamples = try container.decodeIfPresent([String].self, forKey: .documentPathSamples) ?? []
+        repoRootSamples = try container.decodeIfPresent([String].self, forKey: .repoRootSamples) ?? []
+        gitBranchSamples = try container.decodeIfPresent([String].self, forKey: .gitBranchSamples) ?? []
         overlappingMeetingIds = try container.decodeIfPresent([String].self, forKey: .overlappingMeetingIds) ?? []
         rawEventIds = try container.decodeIfPresent([UUID].self, forKey: .rawEventIds) ?? []
         projectId = try container.decodeIfPresent(UUID.self, forKey: .projectId)
         inferredProjectId = try container.decodeIfPresent(UUID.self, forKey: .inferredProjectId)
         inferenceConfidence = try container.decodeIfPresent(Double.self, forKey: .inferenceConfidence) ?? 0
+        inferenceReasons = try container.decodeIfPresent([InferenceReason].self, forKey: .inferenceReasons) ?? []
         categoryId = try container.decodeIfPresent(UUID.self, forKey: .categoryId)
         tagIds = try container.decodeIfPresent(Set<UUID>.self, forKey: .tagIds) ?? []
         note = try container.decodeIfPresent(String.self, forKey: .note)
@@ -127,6 +154,91 @@ struct Session: Identifiable, Hashable, Codable {
         isIdle = try container.decodeIfPresent(Bool.self, forKey: .isIdle) ?? false
         activityId = try container.decodeIfPresent(UUID.self, forKey: .activityId)
         isBreak = try container.decodeIfPresent(Bool.self, forKey: .isBreak) ?? false
+    }
+}
+
+struct InferenceReason: Identifiable, Codable, Hashable {
+    let id: UUID
+    var summary: String
+    var confidence: Double
+
+    init(id: UUID = UUID(), summary: String, confidence: Double) {
+        self.id = id
+        self.summary = summary
+        self.confidence = confidence
+    }
+}
+
+struct LearnedCorrection: Identifiable, Codable, Hashable {
+    let id: UUID
+    var source: ActivityEventSource
+    var sourceApp: String
+    var bundleId: String?
+    var titleTokens: [String]
+    var repoNames: [String]
+    var repoRoots: [String]
+    var ticketIds: [String]
+    var fileNames: [String]
+    var branchHints: [String]
+    var gitBranches: [String]
+    var projectId: UUID?
+    var activityId: UUID?
+    var categoryId: UUID?
+    var createdAt: Date
+    var lastUsedAt: Date
+    var usageCount: Int
+
+    init(
+        id: UUID = UUID(),
+        source: ActivityEventSource,
+        sourceApp: String,
+        bundleId: String? = nil,
+        titleTokens: [String],
+        repoNames: [String] = [],
+        repoRoots: [String] = [],
+        ticketIds: [String] = [],
+        fileNames: [String] = [],
+        branchHints: [String] = [],
+        gitBranches: [String] = [],
+        projectId: UUID? = nil,
+        activityId: UUID? = nil,
+        categoryId: UUID? = nil,
+        createdAt: Date = Date(),
+        lastUsedAt: Date = Date(),
+        usageCount: Int = 1
+    ) {
+        self.id = id
+        self.source = source
+        self.sourceApp = sourceApp
+        self.bundleId = bundleId
+        self.titleTokens = titleTokens
+        self.repoNames = repoNames
+        self.repoRoots = repoRoots
+        self.ticketIds = ticketIds
+        self.fileNames = fileNames
+        self.branchHints = branchHints
+        self.gitBranches = gitBranches
+        self.projectId = projectId
+        self.activityId = activityId
+        self.categoryId = categoryId
+        self.createdAt = createdAt
+        self.lastUsedAt = lastUsedAt
+        self.usageCount = usageCount
+    }
+}
+
+struct BrowserVisitRecord: Identifiable, Codable, Hashable {
+    let id: UUID
+    var browser: String
+    var domain: String
+    var url: String
+    var title: String
+    var startTime: Date
+    var endTime: Date
+    var sessionId: UUID?
+
+    var duration: TimeInterval {
+        endTime.timeIntervalSince(startTime)
     }
 }
 
@@ -481,9 +593,12 @@ struct Favorite: Identifiable, Codable, Hashable {
 
 struct UserPreferences: Codable, Hashable {
     var hasCompletedOnboarding: Bool
+    var hasConsentedToActivityRecording: Bool
     var workDayStart: String
     var workDayEnd: String
     var privateModeEnabled: Bool
+    var browserTrackingEnabled: Bool
+    var postCallPromptEnabled: Bool
     var reviewReminderEnabled: Bool
     var reviewReminderTime: String
     var weeklyRecapEnabled: Bool
@@ -506,9 +621,12 @@ struct UserPreferences: Codable, Hashable {
 
     init(
         hasCompletedOnboarding: Bool = false,
+        hasConsentedToActivityRecording: Bool = false,
         workDayStart: String = "09:00",
         workDayEnd: String = "17:00",
         privateModeEnabled: Bool = false,
+        browserTrackingEnabled: Bool = true,
+        postCallPromptEnabled: Bool = true,
         reviewReminderEnabled: Bool = false,
         reviewReminderTime: String = "17:30",
         weeklyRecapEnabled: Bool = true,
@@ -526,9 +644,12 @@ struct UserPreferences: Codable, Hashable {
         expectedHoursPerDay: Double = 8.0
     ) {
         self.hasCompletedOnboarding = hasCompletedOnboarding
+        self.hasConsentedToActivityRecording = hasConsentedToActivityRecording
         self.workDayStart = workDayStart
         self.workDayEnd = workDayEnd
         self.privateModeEnabled = privateModeEnabled
+        self.browserTrackingEnabled = browserTrackingEnabled
+        self.postCallPromptEnabled = postCallPromptEnabled
         self.reviewReminderEnabled = reviewReminderEnabled
         self.reviewReminderTime = reviewReminderTime
         self.weeklyRecapEnabled = weeklyRecapEnabled
@@ -548,9 +669,12 @@ struct UserPreferences: Codable, Hashable {
 
     static let `default` = UserPreferences(
         hasCompletedOnboarding: false,
+        hasConsentedToActivityRecording: false,
         workDayStart: "09:00",
         workDayEnd: "17:00",
         privateModeEnabled: false,
+        browserTrackingEnabled: true,
+        postCallPromptEnabled: true,
         reviewReminderEnabled: false,
         reviewReminderTime: "17:30",
         weeklyRecapEnabled: true,
@@ -571,9 +695,12 @@ struct UserPreferences: Codable, Hashable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         hasCompletedOnboarding = try container.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? false
+        hasConsentedToActivityRecording = try container.decodeIfPresent(Bool.self, forKey: .hasConsentedToActivityRecording) ?? false
         workDayStart = try container.decodeIfPresent(String.self, forKey: .workDayStart) ?? "09:00"
         workDayEnd = try container.decodeIfPresent(String.self, forKey: .workDayEnd) ?? "17:00"
         privateModeEnabled = try container.decodeIfPresent(Bool.self, forKey: .privateModeEnabled) ?? false
+        browserTrackingEnabled = try container.decodeIfPresent(Bool.self, forKey: .browserTrackingEnabled) ?? true
+        postCallPromptEnabled = try container.decodeIfPresent(Bool.self, forKey: .postCallPromptEnabled) ?? true
         reviewReminderEnabled = try container.decodeIfPresent(Bool.self, forKey: .reviewReminderEnabled) ?? false
         reviewReminderTime = try container.decodeIfPresent(String.self, forKey: .reviewReminderTime) ?? "17:30"
         weeklyRecapEnabled = try container.decodeIfPresent(Bool.self, forKey: .weeklyRecapEnabled) ?? true
@@ -608,6 +735,8 @@ struct LocalData: Codable {
     var tags: [Tag] = []
     var ruleMatches: [RuleMatch] = []
     var contextEvents: [ContextEvent] = []
+    var browserVisitRecords: [BrowserVisitRecord] = []
+    var learnedCorrections: [LearnedCorrection] = []
 
     // Kimai feature entities
     var clients: [Client] = []
@@ -636,6 +765,8 @@ struct LocalData: Codable {
         case tags
         case ruleMatches
         case contextEvents
+        case browserVisitRecords
+        case learnedCorrections
         case clients
         case activities
         case manualTimers
@@ -657,6 +788,8 @@ struct LocalData: Codable {
         tags: [Tag] = [],
         ruleMatches: [RuleMatch] = [],
         contextEvents: [ContextEvent] = [],
+        browserVisitRecords: [BrowserVisitRecord] = [],
+        learnedCorrections: [LearnedCorrection] = [],
         clients: [Client] = [],
         activities: [Activity] = [],
         manualTimers: [ManualTimer] = [],
@@ -676,6 +809,8 @@ struct LocalData: Codable {
         self.tags = tags
         self.ruleMatches = ruleMatches
         self.contextEvents = contextEvents
+        self.browserVisitRecords = browserVisitRecords
+        self.learnedCorrections = learnedCorrections
         self.clients = clients
         self.activities = activities
         self.manualTimers = manualTimers
@@ -709,6 +844,8 @@ struct LocalData: Codable {
         tags = try container.decodeIfPresent([Tag].self, forKey: .tags) ?? []
         ruleMatches = []
         contextEvents = []
+        browserVisitRecords = try container.decodeIfPresent([BrowserVisitRecord].self, forKey: .browserVisitRecords) ?? []
+        learnedCorrections = try container.decodeIfPresent([LearnedCorrection].self, forKey: .learnedCorrections) ?? []
 
         clients = try container.decodeIfPresent([Client].self, forKey: .clients) ?? []
         activities = try container.decodeIfPresent([Activity].self, forKey: .activities) ?? []
@@ -733,6 +870,8 @@ struct LocalData: Codable {
         try container.encode(preferences, forKey: .preferences)
         try container.encode(projects, forKey: .projects)
         try container.encode(tags, forKey: .tags)
+        try container.encode(browserVisitRecords, forKey: .browserVisitRecords)
+        try container.encode(learnedCorrections, forKey: .learnedCorrections)
         try container.encode(clients, forKey: .clients)
         try container.encode(activities, forKey: .activities)
         try container.encode(manualTimers, forKey: .manualTimers)
@@ -774,6 +913,25 @@ extension ActivityEvent {
     var windowTitle: String? {
         ActivityGrouping.split(appName: appName).title
     }
+
+    var isBrowserEvent: Bool {
+        source == .browser
+    }
+
+    var sourceLabel: String {
+        switch source {
+        case .appUsage:
+            return "Apps"
+        case .browser:
+            return "Browser"
+        case .call:
+            return "Calls"
+        case .calendar:
+            return "Calendar"
+        case .idle:
+            return "Idle"
+        }
+    }
 }
 
 extension Color {
@@ -796,5 +954,11 @@ extension Color {
         let g = Int(round(rgbColor.greenComponent * 255))
         let b = Int(round(rgbColor.blueComponent * 255))
         return String(format: "#%02X%02X%02X", r, g, b)
+    }
+}
+
+extension String {
+    var nilIfEmpty: String? {
+        isEmpty ? nil : self
     }
 }

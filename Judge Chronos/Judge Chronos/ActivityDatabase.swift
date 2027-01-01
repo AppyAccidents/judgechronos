@@ -7,10 +7,6 @@ enum ActivityDatabaseError: Error {
 }
 
 final class ActivityDatabase {
-    @available(*, deprecated, message: "Use KnowledgeCReader and LocalDataStore instead")
-    static let macAbsoluteTimeIntervalSince1970: TimeInterval = 978307200
-
-    @available(*, deprecated, message: "Use KnowledgeCReader instead")
     private var databasePath: String {
         let home = NSHomeDirectory()
         return home + "/Library/Application Support/Knowledge/knowledgeC.db"
@@ -35,8 +31,8 @@ final class ActivityDatabase {
         guard let endInclusive = Calendar.current.date(byAdding: .day, value: 1, to: endOfDay) else {
             return []
         }
-        let dayStartMacAbsolute = startOfDay.timeIntervalSince1970 - Self.macAbsoluteTimeIntervalSince1970
-        let dayEndMacAbsolute = endInclusive.timeIntervalSince1970 - Self.macAbsoluteTimeIntervalSince1970
+        let dayStartMacAbsolute = startOfDay.timeIntervalSince1970 - KnowledgeCReader.macAbsoluteTimeIntervalSince1970
+        let dayEndMacAbsolute = endInclusive.timeIntervalSince1970 - KnowledgeCReader.macAbsoluteTimeIntervalSince1970
         let sql = """
         SELECT ZVALUESTRING, ZSTARTDATE, ZENDDATE
         FROM ZOBJECT
@@ -73,6 +69,6 @@ final class ActivityDatabase {
     }
 
     static func macAbsoluteToDate(_ value: Double) -> Date {
-        Date(timeIntervalSince1970: value + macAbsoluteTimeIntervalSince1970)
+        Date(timeIntervalSince1970: value + KnowledgeCReader.macAbsoluteTimeIntervalSince1970)
     }
 }

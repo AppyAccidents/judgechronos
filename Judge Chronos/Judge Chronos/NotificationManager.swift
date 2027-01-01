@@ -25,7 +25,7 @@ enum NotificationManager {
         let trigger = UNCalendarNotificationTrigger(dateMatching: dateComponents(from: time), repeats: true)
         let request = UNNotificationRequest(identifier: dailyReviewId, content: content, trigger: trigger)
         let center = UNUserNotificationCenter.current()
-        await center.removePendingNotificationRequests(withIdentifiers: [dailyReviewId])
+        center.removePendingNotificationRequests(withIdentifiers: [dailyReviewId])
         do {
             try await center.add(request)
         } catch {
@@ -43,7 +43,7 @@ enum NotificationManager {
         let trigger = UNCalendarNotificationTrigger(dateMatching: dateComponents(from: time), repeats: true)
         let request = UNNotificationRequest(identifier: goalNudgeId, content: content, trigger: trigger)
         let center = UNUserNotificationCenter.current()
-        await center.removePendingNotificationRequests(withIdentifiers: [goalNudgeId])
+        center.removePendingNotificationRequests(withIdentifiers: [goalNudgeId])
         do {
             try await center.add(request)
         } catch {
@@ -53,12 +53,12 @@ enum NotificationManager {
 
     static func clearDailyReview() async {
         let center = UNUserNotificationCenter.current()
-        await center.removePendingNotificationRequests(withIdentifiers: [dailyReviewId])
+        center.removePendingNotificationRequests(withIdentifiers: [dailyReviewId])
     }
 
     static func clearGoalNudge() async {
         let center = UNUserNotificationCenter.current()
-        await center.removePendingNotificationRequests(withIdentifiers: [goalNudgeId])
+        center.removePendingNotificationRequests(withIdentifiers: [goalNudgeId])
     }
 
     private static func dateComponents(from date: Date) -> DateComponents {

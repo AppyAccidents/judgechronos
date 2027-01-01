@@ -2,6 +2,7 @@ import AppKit
 import ApplicationServices
 import Foundation
 
+@MainActor
 class AccessibilityReader: ObservableObject {
     static let shared = AccessibilityReader()
     
@@ -34,13 +35,15 @@ class AccessibilityReader: ObservableObject {
         stopPolling()
         
         // Only poll if we have permissions
-        guard isTrusted else { return }
+        guard isTrusted, dataStore.isRealtimeCaptureEnabled else { return }
 
         setupWorkspaceObserver(dataStore: dataStore)
         captureCurrentContext(dataStore: dataStore)
         
         pollingTimer = Timer.scheduledTimer(withTimeInterval: pollInterval, repeats: true) { [weak self] _ in
-            self?.captureCurrentContext(dataStore: dataStore)
+            Task { @MainActor [weak self] in
+                self?.captureCurrentContext(dataStore: dataStore)
+            }
         }
     }
     
@@ -65,11 +68,14 @@ class AccessibilityReader: ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.captureCurrentContext(dataStore: dataStore)
+            Task { @MainActor [weak self] in
+                self?.captureCurrentContext(dataStore: dataStore)
+            }
         }
     }
 
     private func captureCurrentContext(dataStore: LocalDataStore) {
+        guard dataStore.isRealtimeCaptureEnabled else { return }
         guard let frontApp = NSWorkspace.shared.frontmostApplication else { return }
         let appName = frontApp.localizedName ?? "Unknown"
         let bundleId = frontApp.bundleIdentifier ?? "unknown.bundle.id"
@@ -88,18 +94,23 @@ class AccessibilityReader: ObservableObject {
         DispatchQueue.global(qos: .utility).async { [weak self] in
             guard let self else { return }
             let title = self.focusedWindowTitle(for: pid)
+            let documentPath = self.focusedDocumentPath(for: pid)
+            let gitMetadata = GitMetadataResolver.shared.metadata(for: documentPath)
             DispatchQueue.main.async {
                 self.recordContextIfNeeded(
                     appName: appName,
                     bundleId: bundleId,
                     windowTitle: title,
+                    documentPath: documentPath,
+                    repoRoot: gitMetadata.repoRoot,
+                    gitBranch: gitMetadata.gitBranch,
                     dataStore: dataStore
                 )
             }
         }
     }
 
-    private func focusedWindowTitle(for pid: pid_t) -> String? {
+    nonisolated private func focusedWindowTitle(for pid: pid_t) -> String? {
         let appRef = AXUIElementCreateApplication(pid)
         var focusedWindowValue: CFTypeRef?
         guard AXUIElementCopyAttributeValue(appRef, kAXFocusedWindowAttribute as CFString, &focusedWindowValue) == .success,
@@ -118,21 +129,44 @@ class AccessibilityReader: ObservableObject {
         return title
     }
 
+    nonisolated private func focusedDocumentPath(for pid: pid_t) -> String? {
+        let appRef = AXUIElementCreateApplication(pid)
+        var focusedWindowValue: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(appRef, kAXFocusedWindowAttribute as CFString, &focusedWindowValue) == .success,
+              let focusedWindowValue,
+              CFGetTypeID(focusedWindowValue) == AXUIElementGetTypeID() else {
+            return nil
+        }
+
+        let windowRef = unsafeBitCast(focusedWindowValue, to: AXUIElement.self)
+        var documentValue: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(windowRef, kAXDocumentAttribute as CFString, &documentValue) == .success,
+              let document = documentValue as? String,
+              !document.isEmpty else {
+            return nil
+        }
+        return document
+    }
+
     @MainActor
-    private func recordContextIfNeeded(appName: String, bundleId: String, windowTitle: String?, dataStore: LocalDataStore) {
+    private func recordContextIfNeeded(appName: String, bundleId: String, windowTitle: String?, documentPath: String?, repoRoot: String?, gitBranch: String?, dataStore: LocalDataStore) {
+        guard dataStore.isRealtimeCaptureEnabled else { return }
         let now = Date()
         if !shouldRecordAndMarkContext(appName: appName, windowTitle: windowTitle, now: now) {
             return
         }
 
         let sanitizedTitle = windowTitle.map { ContextEvent.sanitize($0) }
+        let sanitizedPath = documentPath.map { ContextEvent.sanitize($0) }
         let event = ContextEvent(
             id: UUID(),
             timestamp: now,
             bundleId: bundleId,
             appName: appName,
             windowTitle: sanitizedTitle,
-            documentPath: nil
+            documentPath: sanitizedPath,
+            repoRoot: repoRoot,
+            gitBranch: gitBranch
         )
         dataStore.addContextEvent(event)
     }

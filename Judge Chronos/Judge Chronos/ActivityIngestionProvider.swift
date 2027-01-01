@@ -11,7 +11,10 @@ protocol ActivityIngestionProvider {
 final class KnowledgeCIngestionProvider: ActivityIngestionProvider {
     let capabilities = ActivityCapabilities(
         supportsHistoricalImport: true,
-        requiresFullDiskAccess: true
+        requiresFullDiskAccess: true,
+        supportsBrowserTracking: true,
+        supportsCallDetection: true,
+        supportsWindowTitles: true
     )
 
     func fetchIncremental(since lastImport: Date?) async throws -> [RawEvent] {
@@ -24,7 +27,10 @@ final class KnowledgeCIngestionProvider: ActivityIngestionProvider {
 final class ForegroundContextIngestionProvider: ActivityIngestionProvider {
     let capabilities = ActivityCapabilities(
         supportsHistoricalImport: false,
-        requiresFullDiskAccess: false
+        requiresFullDiskAccess: false,
+        supportsBrowserTracking: true,
+        supportsCallDetection: true,
+        supportsWindowTitles: true
     )
 
     private var workspaceObserver: NSObjectProtocol?
@@ -64,7 +70,9 @@ final class ForegroundContextIngestionProvider: ActivityIngestionProvider {
             bundleId: timeline.last?.bundleId ?? "unknown.bundle.id",
             appName: timeline.last?.appName ?? "Unknown",
             windowTitle: timeline.last?.windowTitle,
-            documentPath: nil
+            documentPath: nil,
+            repoRoot: timeline.last?.repoRoot,
+            gitBranch: timeline.last?.gitBranch
         )]
 
         for index in 0..<(sequence.count - 1) {
@@ -74,19 +82,17 @@ final class ForegroundContextIngestionProvider: ActivityIngestionProvider {
             guard duration >= minSegmentDuration else { continue }
             guard next.timestamp > cutoff else { continue }
 
-            let titlePart = current.windowTitle?.isEmpty == false ? " — \(current.windowTitle!)" : ""
-            let appName = "\(current.appName)\(titlePart)"
-            let metadata = "fg|\(current.bundleId)|\(Int(current.timestamp.timeIntervalSince1970))|\(Int(next.timestamp.timeIntervalSince1970))|\(appName)"
+            let metadata = "fg|\(current.bundleId)|\(Int(current.timestamp.timeIntervalSince1970))|\(Int(next.timestamp.timeIntervalSince1970))|\(current.appName)|\(current.windowTitle ?? "")"
             events.append(
                 RawEvent(
                     id: UUID(),
                     timestamp: current.timestamp,
                     duration: duration,
                     bundleId: current.bundleId,
-                    appName: appName,
+                    appName: current.appName,
                     windowTitle: current.windowTitle,
                     source: .appUsage,
-                    metadataHash: String(metadata.hashValue),
+                    metadataHash: metadata,
                     importedAt: now
                 )
             )
@@ -103,13 +109,17 @@ final class ForegroundContextIngestionProvider: ActivityIngestionProvider {
         if bundleId == Bundle.main.bundleIdentifier { return }
 
         let title = focusedWindowTitle(for: frontApp.processIdentifier)
+        let documentPath = focusedDocumentPath(for: frontApp.processIdentifier)
+        let gitMetadata = GitMetadataResolver.shared.metadata(for: documentPath)
         let context = ContextEvent(
             id: UUID(),
             timestamp: Date(),
             bundleId: bundleId,
             appName: appName,
             windowTitle: title.map { ContextEvent.sanitize($0) },
-            documentPath: nil
+            documentPath: documentPath.map { ContextEvent.sanitize($0) },
+            repoRoot: gitMetadata.repoRoot,
+            gitBranch: gitMetadata.gitBranch
         )
         if let last = lastContext,
            last.appName == context.appName,
@@ -141,5 +151,24 @@ final class ForegroundContextIngestionProvider: ActivityIngestionProvider {
             return nil
         }
         return title
+    }
+
+    private func focusedDocumentPath(for pid: pid_t) -> String? {
+        let appRef = AXUIElementCreateApplication(pid)
+        var focusedWindowValue: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(appRef, kAXFocusedWindowAttribute as CFString, &focusedWindowValue) == .success,
+              let focusedWindowValue,
+              CFGetTypeID(focusedWindowValue) == AXUIElementGetTypeID() else {
+            return nil
+        }
+
+        let windowRef = unsafeBitCast(focusedWindowValue, to: AXUIElement.self)
+        var documentValue: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(windowRef, kAXDocumentAttribute as CFString, &documentValue) == .success,
+              let document = documentValue as? String,
+              !document.isEmpty else {
+            return nil
+        }
+        return document
     }
 }
